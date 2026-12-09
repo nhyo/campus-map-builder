@@ -1,0 +1,24 @@
+{
+	"name": "campus-map-builder",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Turns campus GeoJSON into umn-campus-map data format 2.x data sets and generates a static map site.",
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"test": "node --test \"tests/**/*.test.ts\"",
+		"check": "tsc --noEmit"
+	},
+	"dependencies": {
+		"ajv": "^8.20.0",
+		"umn-campus-map": "https://github.com/nhyo/umn-campus-map/releases/download/v0.13.0/umn-campus-map-0.13.0.tgz"
+	},
+	"devDependencies": {
+		"@types/geojson": "^7946.0.16",
+		"@types/node": "^24.19.4",
+		"typescript": "^7.0.2"
+	}
+}

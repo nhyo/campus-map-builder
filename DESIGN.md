@@ -1,0 +1,427 @@
+# campus-map-builder 设计稿（已确认）
+
+> 状态：设计已确认（2026-12-09，决定见 §9），尚未写代码。
+
+## 0. 阅读结论：与提示词的核对
+
+| # | 提示词的说法 | 代码 / v0.13.0 的实际情况 | 影响 |
+|---|---|---|---|
+| 1 | `umn-campus-map/routing` 导出 `parseRouteData`、`validateRouteData`（`bounds`、`knownSegmentIds`、`maxSchematicLinkMeters`、`maxSyntheticLinkMeters`）、`DATA_FORMAT_VERSION`、`convertRouteDataFiles`、`networkNameOf`、`planHybridRoute` | 全部一致 | 无 |
+| 2 | JSON Schema 在 `umn-campus-map/schemas/<名称>.schema.json`，`$id` 以 `…/schemas/2/` 开头 | 一致。Release tgz 里有 12 个 Schema（`dist/schemas/`），Node 可以直接 `import`/读取 | 无 |
+| 3 | 阶段 1 验收：把 `data/sources/arcgis/` 的原始图层按预设转换，得到的**四个**显示文件与库自带数据一致 | **`data/sources/arcgis/` 里只有线图层（`GW_ROUTE` 121 条、`GW_PORTION_DIFFERENT_LEVEL` 27 条）能对上 `routes` / `different-level`。没有分楼层的建筑轮廓和走廊面的原始图层**：`EGISADMIN_BUILDING_POLYGON_HOSTED` 是 312 个整栋建筑的轮廓（只有 `SITE_BUILDING`，没有楼层），不是 `buildings.geojson` 的 89 个分楼层要素。库自带的建筑和走廊来自 GopherGo 课程项目的快照（见 `DATA_SOURCES.md`）。 | 已决定（§9 决定 1）：线图层做端到端验收；建筑和走廊只验证编码拆分规则，不称为端到端验收 |
+| 4 | 提到 `cos(44.977°)` 写死 | 一致：`M_PER_DEG_LNG = 111195 * cos(44.977°)`，用于所有阈值判断（长度另用 haversine） | 本项目按每对点的平均纬度计算 |
+| 5 | 阈值列举（入口到室外路网 40 m、推定入口 200 m、电梯吸附 3 m） | 一致，脚本里共 17 个阈值，全部写在 `manifest.thresholdsMeters` | 全部做成配置项 |
+| 6 | 室外步行路网“例如 OSM” | `outdoor-network.json` 是 **OSM 专用**的紧凑格式：`format: "umn-campus-map/outdoor-network@1"`，`wayId`、节点 ID 必须是整数，读取后节点 ID 写死为 `osm:<n>`、边 ID 为 `edge:osm:<way>/<piece>` | 非 OSM 的室外路（例如用户自己画的路）改为直接写进 `edges.geojson`（`mode: 'outdoor'`），规范允许；见 §8 第 2 条 |
+| 7 | 显示数据 `buildingId` 规则 | 库的 `parseLocation`（没有导出）：标准编码 `^(\d{2})-([0-9A-Z]{3,4})-([0-9A-Z]{2})$` → `01-165`/`04`；否则有 `BLDG_NAME_LABEL` 时为 `name:<名称>`，再否则 `raw:<最后一个 - 前的部分>`；楼层取最后一个 `-` 后的部分，没有时为 `unspecified` | UMN 预设要逐条复现，映射配置因此需要“按顺序取第一个有值的规则”（`firstOf`） |
+| 8 | — | 路线脚本还读 `src/lib/data/building-info.ts`（UMN 建筑类型，用来推断 `structure`）和 `data/sources/osm/ways.json`（OSM 快照） | 建筑类型改用已发布包的 `umn-campus-map/building-info` 导出；OSM 快照按路径读取 |
+| 9 | — | `CampusMap` 的 `label`、`theme`、`bounds`、`center` 默认值都是 UMN 的 | 生成的网站必须显式传入全部这些属性 |
+| 10 | — | 路线步骤说明（`leg.instructions`）只有英文，文档里也写明了 | 中文网站的步骤说明会是英文，见 §8 第 3 条 |
+
+数据许可：`DATA_SOURCES.md` 写明 UMN ArcGIS 图层“公开可查询，未写明许可条款，权利归 University of Minnesota”。因此 UMN 数据**一律按路径读取，不复制进本项目**，测试里也只引用路径（找不到路径时跳过 UMN 端到端测试，并在输出里说明）。
+
+## 1. 项目结构
+
+```
+campus-map-builder/
+├─ package.json            # "type": "module", bin: campus-map-builder, engines: node >=24
+├─ tsconfig.json           # erasableSyntaxOnly：开发时 Node 24 直接跑 .ts，发布前 tsc 编译到 dist/
+├─ src/
+│  ├─ cli/                 # 命令入口和参数解析（node:util parseArgs，不加依赖）
+│  │  ├─ main.ts
+│  │  └─ commands/         # init.ts  inspect.ts  build.ts  validate.ts  site.ts
+│  ├─ config/              # 配置文件的类型、JSON Schema、读取（相对路径以配置文件所在目录为准）、预设合并
+│  ├─ mapping/             # 映射表达式求值：field / const / match / transform / firstOf / lookup / map
+│  ├─ io/                  # 读 GeoJSON（含 CRS 检查）、写文件（稳定的键顺序和格式）
+│  ├─ geo/                 # haversine、本地平面换算（按纬度）、点到线、多边形、网格索引
+│  ├─ display/             # 显示数据：映射 → 规范化 → 检查 → 四个文件
+│  ├─ routing/             # 路线图构建，每条规则一个模块（见 §5）
+│  ├─ outdoor/             # 室外路网：OSM 快照 / Overpass 下载 / 用户 GeoJSON
+│  ├─ validate/            # Ajv 2020 + 包内 Schema；parseRouteData + validateRouteData
+│  ├─ report/              # 问题模型（代码、级别、文件、要素、说明、修复建议），输出 text / markdown / json，中英两套文字
+│  └─ site/                # 网站生成器：复制模板、写入 site.config.json 和数据
+├─ presets/
+│  └─ umn/preset.json      # UMN ArcGIS 字段映射和编码规则、图层名、阈值（只有配置，不含数据）
+├─ templates/site/         # SvelteKit + Svelte 5 + adapter-static 网站模板
+├─ schemas/config.schema.json   # 本项目配置文件的 JSON Schema（编辑器补全用）
+├─ examples/
+│  └─ （第二套数据由你提供后再定：放进仓库还是只按路径读取，取决于它的许可）
+├─ tests/
+│  ├─ unit/                # 每条映射、规范化、路线规则一个测试文件
+│  └─ e2e/                 # umn.test.ts（需要 UMN_CAMPUS_MAP_REPO 路径）；第二套数据的测试等数据到了再加
+└─ docs/
+   ├─ zh-CN/  └─ en-US/    # 使用说明、配置参考、规则说明、部署步骤、需要库支持的改动
+```
+
+依赖：`umn-campus-map`（Release tgz URL，见下）、`ajv`；网站模板另有 SvelteKit、Vite、`@sveltejs/adapter-static`。测试用 `node:test`（与库一致），不引入 vitest。
+
+```sh
+npm install https://github.com/nhyo/umn-campus-map/releases/download/v0.13.0/umn-campus-map-0.13.0.tgz
+```
+
+网站模板的 `package.json` 也用同一个 Release URL，生成时可以用 `--library-version` 换版本。
+
+## 2. 用户数据目录
+
+```
+my-campus/
+├─ campus-map.config.json      # 唯一的配置文件（init 生成）
+├─ raw/                        # 用户的原始 GeoJSON（位置随意，配置里写相对路径）
+└─ out/                        # build 的输出（可配置）
+   ├─ data/display/            # buildings / hallways / routes / different-level .geojson
+   ├─ data/routing/            # manifest.json 及其列出的文件
+   ├─ report.md / report.json  # 校验报告
+   └─ site/                    # site 生成的 SvelteKit 项目
+```
+
+## 3. 映射配置的格式
+
+### 3.1 表达式
+
+每个目标属性的值由一个**表达式**算出。表达式是 JSON 对象，按下面的顺序求值：
+
+| 键 | 作用 | 例 |
+|---|---|---|
+| `field` | 取要素 `properties` 的字段（支持 `a.b` 路径） | `{ "field": "BLDG_CODE" }` |
+| `const` | 常量 | `{ "const": "1" }` |
+| `transform` | 依次应用的改写：`trim`、`upper`、`lower`、`collapseSpaces`、`{ "padStart": [2, "0"] }`、`{ "replace": ["^0+", ""] }`（正则）、`{ "toNumber": true }`、`{ "toString": true }` | `["trim", "upper"]` |
+| `match` + `value` | 正则匹配（匹配不上则结果为空），`value` 用 `$1`、`$2` 组合捕获组 | `{ "match": "^(\\d{2})-(\\w+)-(\\w+)$", "value": "$1-$2" }` |
+| `map` | 值对照表；`"*"` 是其他值 | `{ "map": { "Yes": true, "No": false, "*": "unknown" } }` |
+| `prefix` / `suffix` | 结果非空时加前后缀 | `{ "prefix": "name:" }` |
+| `lookup` | 用结果作键去查另一张表（`lookups` 里定义，来自内联对象、JSON 或另一份 GeoJSON） | `{ "lookup": "buildingNames" }` |
+| `firstOf` | 表达式数组，取第一个非空结果 | 见 UMN 预设 |
+| `default` | 以上结果为空时的值 | `{ "default": "unspecified" }` |
+
+空值定义：`undefined`、`null`、去空格后为空的字符串。字符串简写 `"BLDG_CODE"` 等同于 `{ "field": "BLDG_CODE" }`。
+
+每个属性的结果都会记录来源规则（第几个 `firstOf` 分支），报告里能看到“`buildingId` 有 2 个要素是按名称兜底得到的”。
+
+### 3.2 楼层名称和排序
+
+`floorName`、`floorOrder` 可以用表达式，也可以用楼层表：
+
+```json
+"floors": {
+  "default": { "name": "Floor {n}", "numeric": "^\\d+$" },
+  "codes": { "B1": { "name": "Basement", "order": -1 }, "G": { "name": "Ground", "order": 0 } },
+  "byBuilding": { "MAIN": { "M": { "name": "Mezzanine", "order": 1.5 } } }
+}
+```
+
+不写时不输出这两个属性，由库按编码生成（`Floor 4` / `Level B1`）。
+
+### 3.3 配置文件整体
+
+```jsonc
+{
+  "$schema": "https://…/campus-map-builder/schemas/config.schema.json",
+  "preset": null,                       // 或 "umn"：先合并预设，再用本文件覆盖
+  "network": { "name": "<网络名称>" },
+  "bounds": "auto",                     // 或 { "south", "west", "north", "east" }；auto = 数据范围外扩 300 m
+  "inputs": {                           // 每层一个或多个文件；hallways、differentLevel 可以省略
+    "buildings":      [{ "file": "raw/floor-outlines.geojson" }],
+    "routes":         [{ "file": "raw/corridors.geojson" }],
+    "differentLevel": [{ "file": "raw/ramps.geojson" }]
+  },
+  "fields": {                           // 所有图层共用；layers.<名称>.fields 可以覆盖
+    "buildingId": …, "floor": …, "buildingName": …, "featureId": …
+  },
+  "layers": { "routes": { "fields": { … } } },
+  "floors": { … },
+  "lookups": { … },
+  "keepSourceProperties": true,         // 原始字段是否保留（库允许保留；自定义字段建议 x_ 前缀）
+  "routing": { … },                     // 阶段 2，见 §5.2
+  "site": { … },                        // 见 §6
+  "output": { "dir": "out" }
+}
+```
+
+### 3.4 例 1：UMN 预设（`presets/umn/preset.json`，节选）
+
+复现库内 `parseLocation` 的三级规则：
+
+```json
+{
+  "name": "umn",
+  "network": { "name": "Gopher Way" },
+  "inputs": {
+    "routes":         [{ "file": "${UMN_ARCGIS}/GW_ROUTE.geojson" }],
+    "differentLevel": [{ "file": "${UMN_ARCGIS}/GW_PORTION_DIFFERENT_LEVEL.geojson" }]
+  },
+  "fields": {
+    "buildingId": { "firstOf": [
+      { "field": "SITE_BUILDING_FLOOR", "transform": ["trim"],
+        "match": "^(\\d{2})-([0-9A-Z]{3,4})-([0-9A-Z]{2})$", "value": "$1-$2" },
+      { "field": "BLDG_NAME_LABEL", "transform": ["trim"], "prefix": "name:" },
+      { "field": "SITE_BUILDING_FLOOR", "transform": ["trim"],
+        "match": "^(.*?)\\s*-[^-]*$", "value": "$1", "prefix": "raw:" },
+      { "field": "SITE_BUILDING_FLOOR", "transform": ["trim"], "prefix": "raw:" }
+    ]},
+    "floor": { "firstOf": [
+      { "field": "SITE_BUILDING_FLOOR", "transform": ["trim"],
+        "match": "^(\\d{2})-([0-9A-Z]{3,4})-([0-9A-Z]{2})$", "value": "$3" },
+      { "field": "SITE_BUILDING_FLOOR", "match": "-\\s*([^-]*?)\\s*$", "value": "$1" }
+    ], "default": "unspecified" },
+    "buildingName": { "field": "BLDG_NAME_LABEL", "transform": ["trim"] },
+    "featureId": { "field": "OBJECTID" }
+  },
+  "layers": { "buildings": { "fields": {} }, "hallways": { "fields": { "buildingName": null } } },
+  "routing": {
+    "sources": {
+      "elevators":        { "file": "${UMN_ARCGIS}/GW_ELEVATORS.geojson", "fields": { "…": "…" } },
+      "floorNameChanges": { "file": "${UMN_ARCGIS}/GW_FLOOR_NAME_CHANGE.geojson" },
+      "stairs":           { "file": "${UMN_ARCGIS}/GW_FP_LINES_STAIRS.geojson" },
+      "notAccessible":    { "file": "${UMN_ARCGIS}/GW_NON_ADA_ACCESSIBLE.geojson" },
+      "entrances":        { "file": "${UMN_ARCGIS}/Accessible_Exterior_Entrances.geojson",
+                            "fields": { "accessible": { "const": true },
+                                        "interiorConnection": { "field": "Interior_BldgToBldg_Connection",
+                                                                "map": { "Yes": true, "No": false, "*": "unknown" } } } },
+      "footprints":       { "file": "${UMN_ARCGIS}/EGISADMIN_BUILDING_POLYGON_HOSTED.geojson",
+                            "fields": { "buildingId": "SITE_BUILDING", "buildingName": "BLDG_NAME_LABEL" } },
+      "closures":         { "file": "${UMN_ARCGIS}/GW_WEBMAP_CLOSURES.geojson" },
+      "infoLabels":       { "file": "${UMN_ARCGIS}/GW_INFO_LABELS.geojson", "fields": { "text": "LABEL" } },
+      "layerIndex":       { "file": "${UMN_ARCGIS}/index.json", "format": "arcgis-index" }
+    },
+    "outdoor": { "source": "osm-snapshot", "file": "${UMN_OSM}/ways.json" },
+    "thresholdsMeters": { "elevatorAttachMeters": 3, "entranceOutdoorMeters": 40, "syntheticEntranceOutdoorMeters": 200, "…": "…" }
+  }
+}
+```
+
+`${UMN_ARCGIS}` 等变量在命令行或配置里给（例如 `--var UMN_ARCGIS=E:/DESK/umn-campus-map/data/sources/arcgis`），预设本身不带任何路径和数据。
+
+### 3.5 例 2：第二套数据（待你提供）
+
+不再自己编虚构园区。第二套端到端数据由你之后提供，到时按它的字段和编码写配置示例和测试。目的不变：证明工具不依赖 UMN 的字段名、编码规则和网络名称。
+
+经纬度换算和正负号的问题，不靠这套数据来测，而是在单元测试里用几条手工构造的线和点（不是一个园区）覆盖：北纬 / 南纬、东经 / 西经，以及 0°、±31°、±45°、±60° 等纬度。
+
+## 4. 显示数据：规范化与检查
+
+处理顺序：读取 → 按 `where` 过滤 → 映射 → 规范化 → 检查 → 写出。
+
+规范化（每项都会记进报告的“已自动修正”）：
+
+- 多文件同层合并；`MultiPolygon`/`MultiLineString` 保留；空几何、`GeometryCollection` 拒绝。
+- 坐标：去掉第三维以外多余的维度；检测 `crs` 不是 WGS 84（`EPSG:4326`/`CRS84`）时报错（不做投影转换，提示用 ogr2ogr / QGIS 转换）；检测疑似 `[纬度, 经度]` 顺序颠倒（所有点 |x|≤90 且交换后落进 `bounds`）时报错并给出修复建议，开 `--fix-axis-order` 才自动交换。
+- 去掉线里相邻重复点；闭合未闭合的面环（警告）。
+- `featureId`：数字字符串保持原类型（不擅自转数字）；缺失时可选 `featureId: { "generate": "stable" }`（按几何哈希生成，警告“线段 ID 将随几何变化”）。
+
+检查（错误 / 警告）：
+
+| 代码 | 级别 | 内容 |
+|---|---|---|
+| `missing-building-id` / `missing-floor` | 错误 | 要素算不出必需属性；指出用了哪条规则、原始值是什么 |
+| `duplicate-feature-id` | 错误 | 同一文件 `featureId` 重复，列出全部要素序号 |
+| `geometry-type` | 错误 | 面文件里有线等 |
+| `coordinate-range` / `axis-order` / `out-of-bounds` | 错误 | 坐标越界、疑似颠倒、超出 `bounds` |
+| `building-name-conflict` | 警告 | 同一 `buildingId` 出现多个 `buildingName`，列出各名称的要素数，建议用 `lookups` 统一 |
+| `floor-meta-conflict` | 警告 | 同一楼层 `floorName`/`floorOrder` 不一致（库取第一个） |
+| `floor-only-lines` | 提示 | 有路线没有轮廓的楼层（UMN 有 29 个，属正常） |
+| `fallback-rule-used` | 提示 | 用了 `firstOf` 的兜底分支（例如 UMN 的 `name:` 建筑） |
+| `schema` | 错误 | Ajv 按 `display-areas` / `display-lines` Schema 检查失败 |
+
+报告格式（`report.md`，另有 `report.json` 给程序用）：
+
+```
+✗ 错误 duplicate-feature-id  raw/corridors.geojson  要素 #12、#40（featureId "c-07"）
+  问题：featureId 在 routes 里必须唯一，线段 ID 会是 routes:c-07，两条线无法区分。
+  修复：改原始数据，或在 layers.routes.fields.featureId 里加后缀规则。
+```
+
+## 5. 路线数据（阶段 2）
+
+### 5.1 构建流程（每步一个模块，各有单元测试）
+
+参照 `scripts/build-routing-data.mjs` 的规则，改成通用实现，**内部用库的内存名称，写出前用 `convertRouteDataFiles(raw, 'write')` 换成 2.x 名称**（与库自己的脚本相同，保证名称表不在本项目重复维护）。
+
+1. **线段**：`routes`、`differentLevel` 的每个要素 → 线段 `routes:<featureId>`（ID 直接来自显示数据）。
+2. **切分点**：(a) 一条线的端点正好落在另一条线的内部顶点上；(b) 电梯点距线 ≤ `elevatorAttachMeters` 而不在端点附近时在投影点切开；(c) 新增：可选 `snapEndpointsMeters`（默认 0 = 关闭，与 UMN 一致）把近距离断点合并，合并的连接标 `inferred` 并写明距离。
+3. **节点和线段边**：节点按 `坐标 + 建筑 + 楼层` 唯一；线段边 `official`（来自数据本身的线），`mode: network`。
+4. **共享端点**：同楼层不同建筑 → `building-connection`（`inferred`，规则写进 `connectionMethod`）；楼层编码不同 → 先找楼层转换点（`floorNameChangeMeters`）、再找同一电梯、都没有则建占位转换节点（`transition.type: 'unknown'`，`needsManualReview`）。
+5. **同楼互通**（开关 `sameBuildingConnected`，见 §5.2 的说明）：同一建筑内不连通的部分按最近点对连接，跨楼层经 `same-building` 转换节点，`schematicGeometry: true`。
+6. **垂直连接**：电梯点按 `elevatorClusterMeters` 聚类成一个连接；楼梯（线或点）按 `stairClusterMeters`；“电梯和楼梯服务本楼所有楼层”规则可关，关掉时只用数据里写明的楼层（`floors` 字段）。
+7. **入口**：入口点在建筑轮廓上或 `entranceBuildingMeters` 内 → 属于该建筑；接到本楼最近的通道节点，以及 `entranceOutdoorMeters` 内最近的室外路网顶点。
+8. **推定入口**（开关 `syntheticEntrances`）：有通道节点、没有入口的建筑，取轮廓离室外路最近的点（≤ `syntheticEntranceOutdoorMeters`），`synthetic: true`。
+9. **室外路网**：
+   - `osm-snapshot`：读 `ways.json`（库脚本的快照格式）；
+   - `overpass`：按 `bounds` 下载（显式命令 `campus-map-builder fetch-osm`，结果存进用户数据目录，带 ODbL 署名；`build` 本身不联网）；
+   - `geojson`：用户自己的路线，写进 `edges.geojson`（`mode: 'outdoor'`、`type: 'outdoor'` 节点），不写 `outdoor-network.json`；
+   - `none`：不接室外路网。
+   OSM 来源写 `outdoor-network.json` 紧凑格式（与库脚本相同）。
+10. **断开部分合并**（可关）：不同连通分量的通道节点距离 ≤ `gapCandidateMeters` 时连接。
+11. **线段属性和状态**：`accessible`、`requiresCard`、`direction`、`environment`、`structure` 默认 `'unknown'`；只在配置的来源（例如非无障碍图层、关闭区域、用户字段映射）明确给出时改写，并记 `evidence`。项目规则见 §5.2，默认值就是 UMN 的设置（全部打开）；用户可以逐条关掉，关掉 `openBothWays` 时状态为 `unknown`。
+12. **建筑表** `buildings.json`、**manifest**：`version = DATA_FORMAT_VERSION`、`network.name`、`thresholdsMeters`（全部实际用到的值）、`estimates`、`projectRules`（打开了哪几条，照 §5.2 的原文逐条写入，顺序与库数据相同）、`sources`（每个输入文件及其时间）、`counts`、`needsManualReview`（占位转换列表）。
+
+经纬度换算：阈值判断用局部平面近似，`mPerDegLng = 111195 × cos(两点平均纬度)`；长度用 haversine。有单元测试在 0°、31°、45°、60° 纬度下对照 haversine。
+
+### 5.2 `routing` 配置
+
+```jsonc
+"routing": {
+  "sources": { "elevators": …, "stairs": …, "floorNameChanges": …, "entrances": …,
+               "footprints": …, "notAccessible": …, "closures": …, "infoLabels": … },  // 全部可选
+  "outdoor": { "source": "none" | "osm-snapshot" | "overpass" | "geojson", … },
+  "projectRules": {                      // 默认值 = UMN 的设置：全部 true
+    "openBothWays": true, "entranceAllFloors": true, "walkFloorCodeChanges": true,
+    "joinGaps": true, "verticalAllFloors": true, "syntheticEntrances": true,
+    "outdoorUnrestricted": true, "unknownAccessibilityAllowed": true
+  },
+  "sameBuildingConnected": true,         // 默认 true（与 UMN 相同）；不是 projectRules，不写进 manifest
+  "thresholdsMeters": { /* 17 个，默认值与库脚本相同 */ },
+  "estimates": { "walkingMetersPerSecond": 1.2, "elevatorFixedSeconds": 45, "…": "…" }
+}
+```
+
+库数据 `manifest.projectRules` 的 8 条规则每条一个开关，另加“同楼互通”开关，共 9 个。**默认值就是 UMN 的设置：9 个全部打开**，UMN 预设不需要再写规则开关。前 8 个打开时把右列原文写进 `manifest.projectRules`（与库数据逐字相同，顺序也相同）；“同楼互通”不写进 manifest，与库数据一致：
+
+| 开关 | 打开时的效果 | 关闭时 | 写入 `projectRules` 的原文 |
+|---|---|---|---|
+| `openBothWays` | 所有连接 `status: open`、双向，`statusSource` 写本规则 | `status: 'unknown'`、`direction: 'unknown'`（只有来源数据明说时才写别的值） | `project rule: every connection is open in both directions (no live status is used)` |
+| `entranceAllFloors` | 入口接到本楼每一层，进出都可以，不需要刷卡或开门 | 入口只接到它所在的楼层（来源数据给出楼层时），否则只接最近的一层并标 `needsManualReview`；`requiresCard: 'unknown'` | `project rule: an entrance leads to every floor of its building, in and out, with no card or door checks` |
+| `walkFloorCodeChanges` | 共享端点处楼层编码变化、附近又没有转换要素时，经占位转换节点按相连处理 | 不建这类连接，只列进 `needsManualReview` | `project rule: floor-code changes are walked as connected` |
+| `joinGaps` | 距离 ≤ `gapCandidateMeters` 的断开部分相连 | 不连 | `project rule: line ends closer than the gap threshold are joined` |
+| `verticalAllFloors` | 电梯、楼梯接到本楼每一层最近的节点（≤ `verticalFloorLinkMeters`） | 只接数据里写明的楼层 | `project rule: elevators and stairs serve every floor of their building` |
+| `syntheticEntrances` | 没有入口的建筑在轮廓离室外路最近的点建推定入口 | 不建；这些建筑不能作为室外路线的起终点 | `project rule: building without a mapped entrance, entered where its footprint is closest to an outdoor way` |
+| `outdoorUnrestricted` | 室外路任何人、任何时间、双向可走（OSM 台阶仍不是无障碍） | 室外边的 `status`、`direction` 为 `unknown`，`access`/`foot` 等标签按原样记录 | `project rule: outdoor ways have no restrictions (anyone may walk them)` |
+| `unknownAccessibilityAllowed` | 只写说明，**不改变数据**；网站把规划偏好 `allowUnknownAccessibility` 设为 `true` | 网站把它设为 `false` | `project rule: accessibility that is unknown counts as accessible by default (planner option allowUnknownAccessibility)` |
+| `sameBuildingConnected` | 同一建筑内不连通的部分按最近点对相连（§5.1 第 5 步），跨楼层经 `same-building` 转换节点 | 不连；同一建筑内断开的部分之间规划不出路线 | **不写入**（与库数据一致；这条假设只记在相关边和节点的 `source`、`connectionMethod` 里） |
+
+说明：
+
+- **第 8 条不是构建规则**：它说的是库规划器的默认值（`graph.ts`、`engine.ts` 里 `allowUnknownAccessibility` 默认 `true`），构建数据时什么都不做。开关只决定 manifest 写不写这句话，以及生成的网站显式传 `true` 还是 `false`。
+- **同楼互通不写进 manifest**：库脚本按这条假设添加了 `sameBuilding` 边和转换节点（来源写的是 `derived: same-building rule (project assumption, not in the official data)`），但 `projectRules` 里没有它。本项目照同样的方式处理：只记在这些边和节点上，不写进 `projectRules`。
+- 8 条原文放在一个常量表里统一维护。测试检查：默认配置（也就是 UMN 的设置）输出的 `projectRules`，与已安装包的 `manifest.json` 逐字一致。
+
+### 5.3 校验
+
+1. Ajv（`ajv/dist/2020.js`，`strictTuples: false`）加载包内全部 12 个 Schema，按 `manifest.files` 检查每个文件。
+2. `parseRouteData(raw)` → `validateRouteData(data, { bounds, knownSegmentIds, maxSchematicLinkMeters, maxSyntheticLinkMeters })`：`bounds` 用本数据集的；`knownSegmentIds` 用本次生成的显示数据；两个 `max…` 取自配置的 `entranceOutdoorMeters` / `syntheticEntranceOutdoorMeters`。
+3. 错误、警告按 `check` 分组写进同一份报告；`validate` 命令有错误时退出码 1。
+
+## 6. 网站模板和生成器
+
+- SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。
+- 页面：全屏地图（`CampusMap variant="fill"`）+ 侧栏：建筑搜索和列表、楼层选择、线段详情；有路线数据时多一个“路线”面板：起点、终点（建筑 + 楼层）、“只走无障碍路线”，用 `planHybridRoute({ graph, … })` 规划，传入 `getRouteInstructions(…, { networkName })`。
+- 语言：`zh-CN`、`en` 两套，右上角切换；地图文字用 `labels`（中文以库的 `CAMPUS_MAP_LABELS_ZH_CN` 为底，用户可覆盖），网站自身文字用模板内的两套字典。
+- `site.config.json`（由配置文件的 `site` 一节生成）：
+
+```jsonc
+{
+  "title": { "zh-CN": "…", "en": "…" },
+  "networkName": "<网络名称>",           // 默认取 network.name
+  "defaultLocale": "zh-CN",
+  "labels": { "zh-CN": { … }, "en": { … } },
+  "theme": { "primary": "#1f5f8b", "accent": "#f2a541", "…": "…" },  // 中性默认：蓝灰 + 琥珀，不用 UMN 酒红/金色
+  "tiles": { "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+             "attribution": "&copy; OpenStreetMap contributors", "maxNativeZoom": 19 },
+  "bounds": "auto", "center": "auto", "initialZoom": 16, "minZoom": 14, "maxZoom": 22,
+  "controls": { "legend": true, "zoom": true, "modeToggle": true, "modeBadge": true, "routeInstructions": true },
+  "routing": true                           // 没有路线数据时自动为 false
+}
+```
+
+- 默认外观可以参考 UMN 网站的布局，但默认标题是“Campus Map”、默认网络名称来自数据、没有任何 UMN 名称、标志和配色；页面底部写底图署名和数据来源（来自 manifest）。
+- 生成器：`site` 命令把模板复制到 `out/site/`，写入 `site.config.json`、`static/data/display/*`、`static/data/routing/*`；加 `--build` 时在该目录里 `npm install && npm run build`，输出 `out/site/build/`。
+
+## 7. CLI
+
+```
+campus-map-builder init [dir] [--preset umn] [--name "<网络名称>"]
+    生成 campus-map.config.json 骨架（有 --preset 时只写覆盖部分）
+campus-map-builder inspect <file...> [--write] [--config path]
+    列出字段、类型、非空比例、示例值，猜测编码模式（例如 "01-165-04" 形式），
+    输出映射草稿；加 --write 时把草稿写进配置文件（只补空缺的映射，不覆盖已有的，先显示改动）。
+    提示词里的 map-fields 就是这个命令，不另设别名
+campus-map-builder build [--config path] [--display-only] [--var K=V]
+    显示数据 + 路线数据 + 报告；自动执行 validate
+campus-map-builder validate [--config path | --data dir]
+    只做 Schema + validateRouteData，也能检查别人给的现成数据集
+campus-map-builder fetch-osm [--config path]
+    按 bounds 下载 OSM 步行路网快照（联网，单独命令）
+campus-map-builder site [--config path] [--build]
+    生成网站
+```
+
+退出码：0 成功；1 数据有错误；2 配置或参数错误。所有命令有 `--json`（机器可读结果）和 `--lang zh-CN|en`（报告语言）。
+
+## 8. 需要库支持的改动（清单，交给你决定，不在本项目绕过）
+
+1. **`umn-campus-map/routing` 会把 UMN 路线数据打进别人的网站——已实测属实（2026-12-09）。**
+   - 原因：`routing.js` 重新导出 `loader.js`，其中 `bundledRouteDataSources` 用 `new URL('../data/routing/…', import.meta.url)` 引用了 9 个文件。Vite 转换这个模块时就会生成这些文件，与代码用没用到无关。
+   - 实测方法：系统临时目录里建一个最小的 SvelteKit 3.5 + Vite 8.4 + `adapter-static` 页面，从 Release URL 安装 0.13.0，执行 `vite build`。
+
+     | 页面导入的内容 | 输出里的 UMN 数据文件 | `build/` 大小 |
+     |---|---|---|
+     | `planHybridRoute`、`DATA_FORMAT_VERSION`（来自 `umn-campus-map/routing`） | 9 个（manifest、nodes、edges、access-points、vertical-connectors、segment-attributes、route-status、outdoor-network、buildings，共约 7.3 MB） | 7.2 MB |
+     | 只有 `DATA_FORMAT_VERSION`（来自 `umn-campus-map/routing`） | 9 个 | 7.1 MB |
+     | 只有 `CampusMap`（来自主入口 `umn-campus-map`） | 0 个 | 341 KB |
+
+   - 你的倾向：改库。新增一个不含自带数据的入口（例如 `umn-campus-map/routing/core`），在这个入口里 `planHybridRoute` 必须传 `graph`；原来的 `umn-campus-map/routing` 保持不变。
+   - 改库之前：生成的网站暂时带着这 9 个文件（已接受）。本项目在 `site` 的报告里写明多出的文件和大小；库发布新入口后，只需要改模板里的导入路径。
+2. **室外路网格式只适合 OSM**：`outdoor-network.json` 要求整数 `wayId`/节点 ID，读取后 ID 固定为 `osm:…`、来源说明也是 OSM。**决定：现在不改库。** 非 OSM 的室外路写进 `edges.geojson`，真的遇到文件太大时再提。
+3. **路线步骤说明只有英文**：`leg.instructions` 和警告文字是英文。**决定：值得改库，但不急。** 方向是在结果里提供**结构化步骤（类型 + 参数）**，文字由网站或 `CampusMap` 的 `labels` 负责（和现在 `labels` 的做法一致），不给库加 `locale`。库改好之前，中文网站暂时显示英文步骤（已接受）。
+4. **`parseLocation` 没有导出**：**决定：不导出，本项目自己实现。** 验收的标准答案用库自带的 2.0 显示数据（其中的 `buildingId`、`floor` 本来就是库用 `parseLocation` 生成的），逐个要素比较。
+5. **校验默认范围是 UMN**：**决定：不单独改。** 等有其他库改动时，最多顺便在超出范围的错误信息里提一句“可以传 `bounds` 选项”。
+
+（实现过程中再发现的问题，写成可复制的提示词，追加到项目外层文件夹的 `umn-campus-map-change-request.md`。按约定，提示词不放在项目里。）
+
+## 9. 决定记录（2026-12-09）
+
+### 已决定
+
+1. **UMN 建筑和走廊面**：采用方案 A。
+   - `routes` / `different-level`：从 `data/sources/arcgis/GW_ROUTE.geojson`、`GW_PORTION_DIFFERENT_LEVEL.geojson` 转换，与库数据比较——这是**端到端验收**。
+   - `buildings` / `hallways`：用已安装包里的 `dist/data/gopher-way/buildings.geojson`、`hallways.geojson`，删掉 `buildingId`、`floor`、`buildingName`、`featureId` 后交给预设，再与原文件比较。这**只验证 UMN 编码的拆分规则**，验证不了这两层能从原始数据得到。测试名、报告和差异说明里都这样写，**不称为端到端验收**。
+   - 不另找来源：这两层最早来自 GopherGo 课程项目，那个项目不能碰。
+2. **UMN 路线数据的验收标准**：
+   - 全部 Schema 和 `validateRouteData` 通过（使用数据自己的 `bounds`，`knownSegmentIds` 取自本次生成的显示数据）；
+   - 线段集合与库数据完全一致；
+   - `buildings.json` 的建筑 ID 集合与库数据完全一致；
+   - `counts` 里的“节点按类型”“边按模式”与库数据相差不超过 ±5%，每一项差异都写进差异说明；
+   - Keller Hall `01-165` 4 楼 → 2 楼、`02-322` → `01-165` 两条路线都能规划出来，都通过 `validatePlannedRoute`，方式和长度与库数据的结果相近；
+   - 如果 `02-322` → `01-165` 的 `routeStrategy` 是 `full-external-fallback`，差异说明里要写明原因，不能只比较长度。
+3. **项目规则**：拆成独立开关（§5.2），打开了哪几条就照原文写进 `manifest.projectRules`。**默认值就是 UMN 的设置（全部打开）**，用户可以逐条关掉。
+4. **命令名**：只有 `inspect`，写入配置用 `inspect --write`，不设 `map-fields` 别名。
+5. **发布**：阶段 3 再定。默认先和库一样只发 GitHub Release，不查 npm 上的名字。
+6. **第二套数据**：不自己编虚构园区，由你之后提供。南北半球、东西经的换算，用单元测试里的手工数据覆盖。
+7. **UMN 数据**：只按路径读取，不复制进本项目；找不到路径时跳过 UMN 测试，并在输出里说明。
+8. **阶段顺序**：阶段 1 就做出最小的 `build`、`validate`、`site`；阶段 3 补 `init`、`inspect` 和完善；网页界面以后单独出设计。
+
+库相关的决定见 §8。
+
+### 拆规则时发现的两点（2026-12-09 已决定）
+
+- **A. 第 8 条（未知的无障碍按可通行处理）**：保留开关 `unknownAccessibilityAllowed`，默认打开，无障碍未知的连接仍然可走（与库规划器的默认值一致）。它不改变数据，只控制 manifest 里的说明，以及网站传给规划器的 `allowUnknownAccessibility`。
+- **B. 同楼互通**：开关 `sameBuildingConnected`，默认打开；**不写进 manifest**，与库数据一致。
+- **C. 默认值**：所有规则开关的默认值都和 UMN 一样，UMN 的设置就是默认设置。
+
+## 10. 阶段计划和验收标准
+
+每个阶段结束都会汇报，提交前单独征求你的同意（提交信息不带任何署名）。
+
+### 阶段 0：骨架（约半天）
+- `git init -b main`、`package.json`、TS 配置、`node:test`、从 Release URL 安装 umn-campus-map 0.13.0。
+- **验收**：`npm test` 通过一个冒烟测试——在 Node 里导入 `umn-campus-map/routing` 的 `DATA_FORMAT_VERSION`（= `2.0.0`）并用 Ajv 编译 12 个 Schema。
+
+### 阶段 1：显示数据 + 只有地图的网站
+- 映射表达式、配置读取和预设合并、显示数据规范化和检查、报告、`build --display-only`、`validate`、`site`。
+- 单元测试：每种表达式和改写、UMN 编码的四种情况（标准码、名称兜底、`raw:` 兜底、无楼层）、每项检查各一个正例反例。
+- **验收**：
+  1. UMN（按 §9 决定 1）：`routes`、`different-level` 从 ArcGIS 原始图层**端到端**得到，与库数据在 `buildingId`、`floor`、`buildingName`、`featureId` 和几何上逐要素一致；`buildings`、`hallways` 只做**编码拆分规则验证**（输入是删掉中性属性后的库数据），差异说明里写明这一限制。四个文件都通过 `display-areas`/`display-lines` Schema。
+  2. 第二套数据（你提供后）：通过 Schema，报告内容符合预期。
+  3. UMN 和第二套数据（到了之后）生成的网站都能 `npm run build`，在浏览器里打开：地图显示、建筑列表正确、楼层切换正确、网络名称和语言切换正确、没有 UMN 名称和配色。
+  4. §8 第 1 条已实测属实。库改好之前，`site` 的报告里列出多出的 UMN 文件和大小。
+
+### 阶段 2：路线数据
+- §5 的全部规则、室外路网三种来源、`fetch-osm`、路线校验、网站路线面板。
+- 单元测试：每条规则用最小的手工数据（几条线、几个点）测试，包括不同纬度下的阈值。
+- **验收**：
+  1. UMN 和第二套数据的路线数据都通过全部 Schema 和 `validateRouteData`（自己的 `bounds`、`knownSegmentIds`）。
+  2. UMN：按 §9 决定 2 的标准（含 `buildings.json` 建筑 ID 集合一致、`validatePlannedRoute`、`full-external-fallback` 原因），附与库数据的差异说明（`docs/…/umn-diff.md`），其中也写明显示数据验收的限制；`projectRules` 应与库数据完全一致。
+  3. 第二套数据：至少三条已知路线（同楼跨层、跨楼经网络、经室外路，看数据里有哪些）的规划结果符合预期；`networkNameOf` 返回这套数据自己的网络名称，步骤说明里用的也是这个名字。
+  4. 浏览器里，UMN 和第二套数据的网站都能规划并画出路线。
+
+### 阶段 3：使用方式
+- `init`、`inspect`（含 `--write`）、`--json`、错误信息打磨；发布方式（默认只发 GitHub Release）在这一阶段确定；中英文文档（快速开始、配置参考、规则说明、部署到 Vercel 的步骤）。
+- **验收**：在一个空目录里按文档从零走完第二套数据：`init` → `inspect` → 写配置 → `build` → `site --build` → 本地预览；部署步骤写清（是否实际部署到 Vercel 由你决定）。
+- 网页界面（上传、映射、预览、下载）等 CLI 稳定后单独出设计再确认。

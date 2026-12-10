@@ -187,7 +187,7 @@ my-campus/
 }
 ```
 
-`${UMN_SOURCES}` 在命令行或配置里给（`fetch` 的输出目录，或者 umn-campus-map 的 `data/sources`，例如 `--var UMN_SOURCES=E:/DESK/umn-campus-map/data/sources`），预设本身不带任何路径和数据。
+`${UMN_SOURCES}` 在命令行或配置里给（`fetch` 的输出目录，或者应用示例的 `data/sources`，例如 `--var UMN_SOURCES=E:/path/to/umn-campus-map/data/sources`），预设本身不带任何路径和数据。
 
 ### 3.5 例 2：第二套数据（待你提供）
 

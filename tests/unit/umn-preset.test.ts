@@ -49,7 +49,16 @@ const cases: [unknown, unknown][] = [
 ];
 
 describe('UMN preset: building and floor rules', async () => {
-	const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_SOURCES: tmpdir() } }, tmpdir());
+	// An error here must fail a test: thrown from an async describe it would only drop the cases.
+	let loaded: Awaited<ReturnType<typeof resolveConfig>>;
+	try {
+		loaded = await resolveConfig({ preset: 'umn', vars: { UMN_SOURCES: tmpdir() } }, tmpdir());
+	} catch (error) {
+		it('loads the umn preset', () => {
+			throw error;
+		});
+		return;
+	}
 	const { buildingId, floor, buildingName } = loaded.fields.routes;
 	for (const [code, label] of cases) {
 		it(`${JSON.stringify(code)} / ${JSON.stringify(label)}`, () => {

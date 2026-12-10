@@ -119,7 +119,8 @@ export async function fetchOverpass(spec: OverpassSpec, retrievedAt: string, htt
 	const data = await requestJson<Parameters<typeof snapshotFromOverpass>[0]>(
 		endpoint,
 		{ label: 'OpenStreetMap (Overpass)', method: 'POST', body: new URLSearchParams({ data: overpassQuery(spec) }) },
-		{ timeoutMs: 240_000, ...http },
+		// Overpass answers 429 / 504 when busy and asks clients to wait: start at 15 s.
+		{ timeoutMs: 240_000, backoffMs: 15_000, ...http, ...(http.backoffMs === undefined ? {} : { backoffMs: http.backoffMs }) },
 		(json) => {
 			const remark = (json as { remark?: string }).remark;
 			if (remark && /error|timed out|runtime/i.test(remark)) throw new Error(remark);

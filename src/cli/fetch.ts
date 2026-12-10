@@ -17,8 +17,13 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 	const only = extra.only?.split(',').map((s) => s.trim()).filter(Boolean);
 	const names = sourceNames(config);
 	const rel = (p: string) => relative(process.cwd(), p) || '.';
+	const portable = (p: string) => relative(loaded.baseDir, p).replaceAll('\\', '/') || '.';
 
 	if (extra.dryRun) {
+		if (options.json) {
+			print(JSON.stringify({ command: 'fetch', ok: true, dryRun: true, preset: loaded.config.preset ?? null, outputDirectory: portable(outDir), sources: names }, null, 2));
+			return EXIT.ok;
+		}
 		print(t(L, `将抓取到 ${rel(outDir)}：`, `Would download into ${rel(outDir)}:`));
 		for (const layer of config.arcgis?.layers ?? []) {
 			if (only?.length && !only.includes(layer.name)) continue;
@@ -35,15 +40,27 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 		return EXIT.ok;
 	}
 
-	print(t(L, `抓取 ${only?.length ? only.join(', ') : `全部 ${names.length} 个数据源`} → ${rel(outDir)}`, `Fetching ${only?.length ? only.join(', ') : `all ${names.length} sources`} → ${rel(outDir)}`));
+	if (!options.json) print(t(L, `抓取 ${only?.length ? only.join(', ') : `全部 ${names.length} 个数据源`} → ${rel(outDir)}`, `Fetching ${only?.length ? only.join(', ') : `all ${names.length} sources`} → ${rel(outDir)}`));
 	const result = await runFetch(config, outDir, {
 		only,
-		progress: {
+		progress: options.json ? undefined : {
 			start: (name) => process.stdout.write(`  ${name} … `),
 			done: (_name, count) => print(t(L, `${count} 个要素`, `${count} features`)),
 			retry: (name, info) => print(t(L, `\n    ${name}：${info.reason}；${info.waitMs / 1000} 秒后第 ${info.attempt} 次重试`, `\n    ${name}: ${info.reason}; retry ${info.attempt} in ${info.waitMs / 1000} s`))
 		}
 	});
+	if (options.json) {
+		print(JSON.stringify({
+			command: 'fetch',
+			ok: result.failed.length === 0,
+			preset: loaded.config.preset ?? null,
+			outputDirectory: portable(outDir),
+			index: result.indexPath ? portable(result.indexPath) : null,
+			fetched: result.fetched.map((item) => ({ ...item, file: portable(item.file) })),
+			failed: result.failed
+		}, null, 2));
+		return result.failed.length ? EXIT.dataErrors : EXIT.ok;
+	}
 	for (const failure of result.failed) print(t(L, `失败\n    ${failure.error}`, `failed\n    ${failure.error}`));
 	if (result.indexPath) print(t(L, `索引：${rel(result.indexPath)}`, `Index: ${rel(result.indexPath)}`));
 	if (config.overpass) print(t(L, 'OpenStreetMap 数据 © OpenStreetMap 贡献者，ODbL。', 'OpenStreetMap data © OpenStreetMap contributors, ODbL.'));

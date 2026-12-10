@@ -8,10 +8,10 @@ import { PROJECT_RULES } from '../routing/settings.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
 import { EXIT, UsageError, print, t, versions, type CommonOptions } from './common.ts';
 
-function run(command: string, args: string[], cwd: string): Promise<number> {
+function run(command: string, args: string[], cwd: string, quiet = false): Promise<number> {
 	return new Promise((done, fail) => {
 		// npm is a .cmd file on Windows, which needs a shell.
-		const child = spawn(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+		const child = spawn(command, args, { cwd, stdio: quiet ? 'ignore' : 'inherit', shell: process.platform === 'win32' });
 		child.on('error', fail);
 		child.on('exit', (code) => done(code ?? 1));
 	});
@@ -45,13 +45,14 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	});
 	const L = options.lang;
 	const rel = (p: string) => relative(process.cwd(), p) || '.';
-	print(t(L, `网站项目：${rel(outDir)}`, `Site project: ${rel(outDir)}`));
+	if (!options.json) print(t(L, `网站项目：${rel(outDir)}`, `Site project: ${rel(outDir)}`));
 	if (!extra.build) {
-		print(t(L, `下一步：cd ${rel(outDir)} && npm install && npm run build`, `Next: cd ${rel(outDir)} && npm install && npm run build`));
+		if (options.json) print(JSON.stringify({ command: 'site', ok: true, preset: info.preset ?? info.generator?.preset ?? null, outputDirectory: outDir, buildDirectory: null, routing: hasRouting, libraryData: [] }, null, 2));
+		else print(t(L, `下一步：cd ${rel(outDir)} && npm install && npm run build`, `Next: cd ${rel(outDir)} && npm install && npm run build`));
 		return EXIT.ok;
 	}
 	for (const args of [['install', '--no-audit', '--no-fund'], ['run', 'build']]) {
-		const code = await run('npm', args, outDir);
+		const code = await run('npm', args, outDir, options.json);
 		if (code !== 0) {
 			process.stderr.write(t(L, `npm ${args.join(' ')} 失败（退出码 ${code}）\n`, `npm ${args.join(' ')} failed (exit code ${code})\n`));
 			return EXIT.dataErrors;
@@ -60,15 +61,15 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	const built = join(outDir, 'build');
 	const size = await folderSize(built);
 	const own = await folderSize(join(built, 'data'));
-	print(
+	const bundled = await libraryDataInSite(built);
+	if (!options.json) print(
 		t(
 			L,
 			`静态网站：${rel(built)}（${size.files} 个文件，${(size.bytes / 1024 / 1024).toFixed(1)} MB；其中本数据集 ${(own.bytes / 1024 / 1024).toFixed(1)} MB）`,
 			`Static site: ${rel(built)} (${size.files} files, ${(size.bytes / 1024 / 1024).toFixed(1)} MB; this data set ${(own.bytes / 1024 / 1024).toFixed(1)} MB)`
 		)
 	);
-	const bundled = await libraryDataInSite(built);
-	if (bundled.length) {
+	if (bundled.length && !options.json) {
 		const mb = (bundled.reduce((s, f) => s + f.bytes, 0) / 1024 / 1024).toFixed(1);
 		print(
 			t(
@@ -79,5 +80,6 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 		);
 		for (const file of bundled) print(`  ${file.file}  ${(file.bytes / 1024).toFixed(0)} KB`);
 	}
+	if (options.json) print(JSON.stringify({ command: 'site', ok: true, preset: info.preset ?? info.generator?.preset ?? null, outputDirectory: outDir, buildDirectory: built, routing: hasRouting, files: size.files, bytes: size.bytes, dataFiles: own.files, dataBytes: own.bytes, libraryData: bundled }, null, 2));
 	return EXIT.ok;
 }

@@ -1,5 +1,6 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import { loadConfig } from '../config/load.ts';
 import { LAYERS, LAYER_FILES } from '../config/types.ts';
 import { DEFAULT_BOUNDS_MARGIN_METERS, buildDisplayData } from '../display/build.ts';
@@ -10,18 +11,39 @@ import type { ReportSection } from '../report/write.ts';
 import { renderJson, writeReport } from '../report/write.ts';
 import { buildRoutingData, writeRoutingData } from '../routing/build.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
+import { BUILD_FORMAT, listArtifactFiles, portablePath, portableSiblingIndex } from './artifacts.ts';
 import { EXIT, print, t, versions, type CommonOptions } from './common.ts';
 
 /** Written next to the data: what the site generator and validate need to know. */
 export interface BuildInfo {
+	format: typeof BUILD_FORMAT;
 	generatedAt: string;
 	/**
 	 * The tool that made the data set. Kept here, not in the manifest, until data format
 	 * 2.1.0 has a field for it (requested from umn-campus-map).
 	 */
 	generator: { name: 'campus-map-builder'; version: string; preset: string | null };
+	builder: { name: 'campus-map-builder'; version: string };
+	preset: string | null;
+	library: { name: 'umn-campus-map'; version: string };
 	builderVersion: string;
 	libraryVersion: string;
+	input: {
+		sourceDirectory: string | null;
+		indexes: string[];
+		files: string[];
+	};
+	output: {
+		displayDirectory: string;
+		routingDirectory: string | null;
+		siteDirectory: string;
+	};
+	files: string[];
+	validation: {
+		displayData: 'passed' | 'failed';
+		schema: 'passed' | 'failed';
+		routeData: 'passed' | 'failed' | 'not-run';
+	};
 	network: { name: string };
 	bounds: Bounds | null;
 	dataBounds: Bounds | null;
@@ -33,58 +55,52 @@ export interface BuildInfo {
 
 export const BUILD_INFO_FILE = 'build.json';
 
+const PUBLISHED_FILES = ['data', BUILD_INFO_FILE, 'report.json', 'report.md'];
+
 const fmtBounds = (b: Bounds | null) => (b ? `${b.south}, ${b.west} – ${b.north}, ${b.east}` : '—');
 
 export async function runBuild(options: CommonOptions, extra: { displayOnly?: boolean } = {}): Promise<number> {
 	const loaded = await loadConfig(options.config, { vars: options.vars });
-	const result = await buildDisplayData(loaded);
-	const displayDir = join(loaded.outputDir, 'data', 'display');
-	await writeDisplayData(displayDir, result.collections);
 	const generatedAt = new Date().toISOString();
-	const displayBounds = result.dataBounds;
+	const stagingDir = await mkdtemp(join(dirname(loaded.outputDir), `.${basename(loaded.outputDir)}.staging-`));
+	try {
+		const result = await buildDisplayData(loaded);
+		const displayDir = join(stagingDir, 'data', 'display');
+		await writeDisplayData(displayDir, result.collections);
+		const displayBounds = result.dataBounds;
 
-	// Routing data, then the library's own checks on what was written.
-	const routingDir = join(loaded.outputDir, 'data', 'routing');
-	let routingCounts: Record<string, unknown> | null = null;
-	if (loaded.routing && !extra.displayOnly) {
-		const routing = await buildRoutingData(loaded, result, generatedAt);
-		for (const issue of routing.issues.items) result.issues.add(issue);
-		await rm(routingDir, { recursive: true, force: true });
-		await writeRoutingData(routingDir, routing.files);
-		routingCounts = routing.counts;
-		// With automatic bounds the data set's box also covers the routing data (outdoor ways, entrances).
-		if (typeof loaded.config.bounds !== 'object' && routing.extent) {
-			const merged = new BoundsBuilder();
-			for (const b of [result.dataBounds, routing.extent]) if (b) { merged.add([b.west, b.south]); merged.add([b.east, b.north]); }
-			result.dataBounds = merged.toBounds();
-			result.bounds = result.dataBounds && expandBounds(result.dataBounds, loaded.config.boundsMarginMeters ?? DEFAULT_BOUNDS_MARGIN_METERS);
+		// Routing data, then the library's own checks on what was written.
+		const routingDir = join(stagingDir, 'data', 'routing');
+		let routingCounts: Record<string, unknown> | null = null;
+		let routingCheck: Awaited<ReturnType<typeof validateDataset>> | null = null;
+		if (loaded.routing && !extra.displayOnly) {
+			const routing = await buildRoutingData(loaded, result, generatedAt);
+			for (const issue of routing.issues.items) result.issues.add(issue);
+			await rm(routingDir, { recursive: true, force: true });
+			await writeRoutingData(routingDir, routing.files);
+			routingCounts = routing.counts;
+			// With automatic bounds the data set's box also covers the routing data (outdoor ways, entrances).
+			if (typeof loaded.config.bounds !== 'object' && routing.extent) {
+				const merged = new BoundsBuilder();
+				for (const b of [result.dataBounds, routing.extent]) if (b) { merged.add([b.west, b.south]); merged.add([b.east, b.north]); }
+				result.dataBounds = merged.toBounds();
+				result.bounds = result.dataBounds && expandBounds(result.dataBounds, loaded.config.boundsMarginMeters ?? DEFAULT_BOUNDS_MARGIN_METERS);
+			}
+			routingCheck = await validateDataset(locateDataset(stagingDir), { bounds: result.bounds });
+			for (const issue of routingCheck.issues.items) if (!issue.layer) result.issues.add(issue);
+		} else {
+			await rm(routingDir, { recursive: true, force: true });
 		}
-		const check = await validateDataset(locateDataset(loaded.outputDir), { bounds: result.bounds });
-		for (const issue of check.issues.items) if (!issue.layer) result.issues.add(issue);
-	} else {
-		await rm(routingDir, { recursive: true, force: true });
-	}
-	const { builder, library } = versions();
+		const { builder, library } = versions();
+		const input = inputMetadata(loaded);
+		const validation = {
+			displayData: result.issues.items.some((issue) => issue.severity === 'error' && issue.layer && LAYERS.includes(issue.layer as never)) ? 'failed' as const : 'passed' as const,
+			schema: result.issues.items.some((issue) => issue.code === 'schema' && issue.severity === 'error') ? 'failed' as const : 'passed' as const,
+			routeData: loaded.routing && !extra.displayOnly ? (routingCheck?.issues.hasErrors ? 'failed' as const : 'passed' as const) : 'not-run' as const
+		};
 
-	const info: BuildInfo = {
-		generatedAt,
-		generator: { name: 'campus-map-builder', version: builder, preset: loaded.config.preset ?? null },
-		builderVersion: builder,
-		libraryVersion: library,
-		network: loaded.config.network,
-		bounds: result.bounds,
-		dataBounds: result.dataBounds,
-		displayBounds,
-		display: Object.fromEntries(
-			LAYERS.map((layer) => [layer, { file: `data/display/${LAYER_FILES[layer]}`, features: result.collections[layer].features.length }])
-		),
-		routing: routingCounts !== null
-	};
-	await mkdir(loaded.outputDir, { recursive: true });
-	await writeFile(join(loaded.outputDir, BUILD_INFO_FILE), `${JSON.stringify(info, null, '\t')}\n`);
-
-	const rel = (path: string) => relative(loaded.baseDir, path) || '.';
-	const sections: ReportSection[] = [
+		const rel = (path: string) => relative(loaded.baseDir, path) || '.';
+		const sections: ReportSection[] = [
 		{
 			title: { 'zh-CN': '概况', en: 'Overview' },
 			notes: [
@@ -122,35 +138,122 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 			]
 		}
 	];
-	if (routingCounts) sections.push(routingSection(routingCounts, rel(routingDir)));
-	const reportInput = {
-		title: { 'zh-CN': '数据集报告', en: 'Data set report' },
-		generatedAt,
-		sections,
-		issues: result.issues,
-		baseDir: loaded.baseDir
-	};
-	const paths = await writeReport(loaded.outputDir, reportInput, options.lang);
+		if (routingCounts) sections.push(routingSection(routingCounts, rel(routingDir)));
+		const reportInput = {
+			title: { 'zh-CN': '数据集报告', en: 'Data set report' },
+			generatedAt,
+			sections,
+			issues: result.issues,
+			baseDir: loaded.baseDir
+		};
+		await writeReport(stagingDir, reportInput, options.lang);
 
-	if (options.json) {
-		print(JSON.stringify({ ...(renderJson(reportInput) as object), outputDir: loaded.outputDir, report: paths }, null, 2));
-	} else {
-		const L = options.lang;
-		for (const layer of LAYERS) {
-			const s = result.stats[layer];
-			if (s.files) print(`${layer.padEnd(15)} ${String(s.output).padStart(6)} ${t(L, '个要素', 'features')}${s.skipped ? t(L, `（跳过 ${s.skipped}）`, ` (${s.skipped} skipped)`) : ''}`);
+		const info: BuildInfo = {
+			format: BUILD_FORMAT,
+			generatedAt,
+			generator: { name: 'campus-map-builder', version: builder, preset: loaded.config.preset ?? null },
+			builder: { name: 'campus-map-builder', version: builder },
+			preset: loaded.config.preset ?? null,
+			library: { name: 'umn-campus-map', version: library },
+			builderVersion: builder,
+			libraryVersion: library,
+			input,
+			output: {
+				displayDirectory: 'data/display',
+				routingDirectory: routingCounts ? 'data/routing' : null,
+				siteDirectory: 'site'
+			},
+			files: [],
+			validation,
+			network: loaded.config.network,
+			bounds: result.bounds,
+			dataBounds: result.dataBounds,
+			displayBounds,
+			display: Object.fromEntries(
+				LAYERS.map((layer) => [layer, { file: `data/display/${LAYER_FILES[layer]}`, features: result.collections[layer].features.length }])
+			),
+			routing: routingCounts !== null
+		};
+		await mkdir(stagingDir, { recursive: true });
+		await writeFile(join(stagingDir, BUILD_INFO_FILE), `${JSON.stringify(info, null, '\t')}\n`);
+		info.files = await listArtifactFiles(stagingDir);
+		await writeFile(join(stagingDir, BUILD_INFO_FILE), `${JSON.stringify(info, null, '\t')}\n`);
+
+		if (result.issues.hasErrors) await publishPaths(stagingDir, loaded.outputDir, ['report.json', 'report.md']);
+		else await publishPaths(stagingDir, loaded.outputDir, PUBLISHED_FILES);
+
+		const finalReport = { markdown: join(loaded.outputDir, 'report.md'), json: join(loaded.outputDir, 'report.json') };
+		if (options.json) {
+			const publishedFiles = result.issues.hasErrors ? ['report.json', 'report.md'] : info.files;
+			print(JSON.stringify({
+				command: 'build',
+				ok: !result.issues.hasErrors,
+				preset: loaded.config.preset ?? null,
+				input,
+				outputDir: loaded.outputDir,
+				output: info.output,
+				files: publishedFiles,
+				validation,
+				report: finalReport,
+				...(renderJson(reportInput) as object)
+			}, null, 2));
+		} else {
+			const L = options.lang;
+			for (const layer of LAYERS) {
+				const s = result.stats[layer];
+				if (s.files) print(`${layer.padEnd(15)} ${String(s.output).padStart(6)} ${t(L, '个要素', 'features')}${s.skipped ? t(L, `（跳过 ${s.skipped}）`, ` (${s.skipped} skipped)`) : ''}`);
+			}
+			print(t(L, `错误 ${result.issues.count('error')}，警告 ${result.issues.count('warning')}，提示 ${result.issues.count('info')}`, `${result.issues.count('error')} errors, ${result.issues.count('warning')} warnings, ${result.issues.count('info')} notes`));
+			print(`${t(L, '数据', 'Data')}: ${rel(join(loaded.outputDir, 'data'))}`);
+			print(`${t(L, '报告', 'Report')}: ${rel(finalReport.markdown)}`);
 		}
-		print(
-			t(
-				L,
-				`错误 ${result.issues.count('error')}，警告 ${result.issues.count('warning')}，提示 ${result.issues.count('info')}`,
-				`${result.issues.count('error')} errors, ${result.issues.count('warning')} warnings, ${result.issues.count('info')} notes`
-			)
-		);
-		print(`${t(L, '数据', 'Data')}: ${rel(displayDir)}`);
-		print(`${t(L, '报告', 'Report')}: ${rel(paths.markdown)}`);
+		return result.issues.hasErrors ? EXIT.dataErrors : EXIT.ok;
+	} finally {
+		if (existsSync(stagingDir)) await rm(stagingDir, { recursive: true, force: true });
 	}
-	return result.issues.hasErrors ? EXIT.dataErrors : EXIT.ok;
+}
+
+function inputMetadata(loaded: Awaited<ReturnType<typeof loadConfig>>): BuildInfo['input'] {
+	const files = new Set<string>();
+	const indexes = new Set<string>();
+	const add = (file: string): void => {
+		const portable = portablePath(loaded.baseDir, file);
+		if (portable) files.add(portable);
+		const index = portableSiblingIndex(loaded.baseDir, file);
+		if (index) indexes.add(index);
+	};
+	for (const inputs of Object.values(loaded.config.inputs ?? {})) for (const input of inputs ?? []) add(input.file);
+	for (const source of Object.values(loaded.routing?.sources ?? {})) for (const input of source?.inputs ?? []) add(input.file);
+	const outdoor = loaded.routing?.config.outdoor;
+	if (outdoor && outdoor.source !== 'none') add(outdoor.file);
+	const parts = [...files].map((file) => file.split('/')[0]).filter(Boolean);
+	const sourceDirectory = parts.length && parts.every((part) => part === parts[0]) ? parts[0]! : null;
+	return { sourceDirectory, indexes: [...indexes].sort(), files: [...files].sort() };
+}
+
+async function publishPaths(stagingDir: string, outputDir: string, names: string[]): Promise<void> {
+	await mkdir(outputDir, { recursive: true });
+	const backupDir = await mkdtemp(join(dirname(outputDir), `.${basename(outputDir)}.backup-`));
+	try {
+		for (const name of names) {
+			const target = join(outputDir, name);
+			if (existsSync(target)) await rename(target, join(backupDir, name));
+		}
+		for (const name of names) {
+			const source = join(stagingDir, name);
+			if (existsSync(source)) await rename(source, join(outputDir, name));
+		}
+	} catch (error) {
+		for (const name of names) {
+			const target = join(outputDir, name);
+			if (existsSync(target)) await rm(target, { recursive: true, force: true });
+			const old = join(backupDir, name);
+			if (existsSync(old)) await rename(old, target);
+		}
+		throw error;
+	} finally {
+		await rm(backupDir, { recursive: true, force: true });
+	}
 }
 
 function routingSection(counts: Record<string, any>, dir: string): ReportSection {

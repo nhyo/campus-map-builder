@@ -29,8 +29,12 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 		throw new UsageError(`no --data folder and no ${options.config}`);
 	}
 	if (!existsSync(dir)) throw new UsageError(`${dir} does not exist`);
+	let buildInfo: BuildInfo | null = null;
 	if (!bounds && existsSync(join(dir, BUILD_INFO_FILE))) {
-		bounds = ((JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo).bounds ?? null);
+		buildInfo = JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo;
+		bounds = (buildInfo.bounds ?? null);
+	} else if (existsSync(join(dir, BUILD_INFO_FILE))) {
+		buildInfo = JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo;
 	}
 
 	const result = await validateDataset(locateDataset(dir), { bounds });
@@ -59,6 +63,18 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 			}
 		]
 	};
-	print(options.json ? JSON.stringify(renderJson(input), null, 2) : renderMarkdown(input, options.lang));
+	if (options.json) {
+		print(JSON.stringify({
+			command: 'validate',
+			ok: !result.issues.hasErrors,
+			preset: buildInfo?.preset ?? buildInfo?.generator?.preset ?? null,
+			dataDirectory: dir,
+			input: buildInfo?.input ?? null,
+			output: buildInfo?.output ?? null,
+			files: buildInfo?.files ?? null,
+			validation: buildInfo?.validation ?? null,
+			...(renderJson(input) as object)
+		}, null, 2));
+	} else print(renderMarkdown(input, options.lang));
 	return result.issues.hasErrors ? EXIT.dataErrors : EXIT.ok;
 }

@@ -103,8 +103,12 @@ describe('UMN generated-directory handoff', { skip, timeout: 20 * 60_000 }, () =
 		const built = join(output, 'site', 'build');
 		assert.ok(existsSync(join(built, 'data', 'display', 'buildings.geojson')));
 		assert.ok(existsSync(join(built, 'data', 'routing', 'manifest.json')));
+		const page = await readFile(join(output, 'site', 'src', 'routes', '+page.svelte'), 'utf8');
+		assert.match(page, /CampusMap/);
+		assert.match(page, /gopherWaySources=\{sources\}/);
 		const routeModule = await readFile(join(output, 'site', 'src', 'lib', 'route.js'), 'utf8');
 		assert.match(routeModule, /data\/routing\/manifest\.json/);
+		assert.match(routeModule, /loadRouteGraph/);
 		assert.deepEqual(await libraryDataInSite(built), []);
 	});
 });

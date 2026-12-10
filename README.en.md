@@ -142,6 +142,32 @@ out/report.md
 
 Raw snapshots are inputs for provenance and regeneration; they do not need to be stored beside the final generated directory.
 
+## Standard handoff interface
+
+Hand off the whole generated directory to a map application, not only `build.json`:
+
+```text
+generated/
+├─ data/display/
+│  ├─ buildings.geojson
+│  ├─ hallways.geojson
+│  ├─ routes.geojson
+│  └─ different-level.geojson
+├─ data/routing/
+│  ├─ manifest.json
+│  └─ files listed by manifest.files
+├─ build.json
+├─ report.json
+└─ report.md
+```
+
+The application boundary has two parts:
+
+1. The display component reads the four GeoJSON layers from `data/display/`;
+2. The routing component reads `data/routing/manifest.json`, loads the files listed by `manifest.files`, and uses the routing runtime's public interfaces to build and plan routes.
+
+`build.json` records the builder, preset, input snapshots, output files, and validation status. `report.json` and `report.md` support provenance and manual review. The application does not need the raw snapshots at runtime and must not depend on absolute paths in the builder workspace.
+
 ## Source changes
 
 When a source changes:
@@ -175,6 +201,46 @@ npm run test:umn
 ```
 
 This test only reads snapshots and library data from the specified checkout; it does not modify that checkout. Live-fetch tests require `CMB_LIVE_FETCH=1`, and fetched data should not be committed to Git.
+
+### Use the reserved interfaces directly
+
+The display data can be passed directly as the four layer sources of `CampusMap`:
+
+```svelte
+import { CampusMap } from 'umn-campus-map';
+
+const sources = {
+  buildings: '/data/display/buildings.geojson',
+  hallways: '/data/display/hallways.geojson',
+  routes: '/data/display/routes.geojson',
+  differentLevel: '/data/display/different-level.geojson'
+};
+
+<CampusMap gopherWaySources={sources} networkName="Campus Network" />
+```
+
+Routing data is loaded and planned through the public `routing/core` interfaces:
+
+```ts
+import { loadRouteGraph, planHybridRoute } from 'umn-campus-map/routing/core';
+
+const manifestUrl = '/data/routing/manifest.json';
+const manifest = await fetch(manifestUrl).then((response) => response.json());
+const sources = {
+  manifest: manifestUrl,
+  ...Object.fromEntries(
+    Object.entries(manifest.files).map(([key, file]) => [key, `/data/routing/${file}`])
+  )
+};
+
+const graph = await loadRouteGraph({
+  sources
+});
+
+const route = await planHybridRoute({ graph, origin, destination });
+```
+
+The generated site template is a working integration of these interfaces. It uses the generated directory and does not read the library's bundled campus routing data.
 
 ## Development
 

@@ -142,6 +142,32 @@ out/report.md
 
 原始快照是用于追溯和重新生成的输入，不必和最终生成目录放在一起。
 
+## 标准交接接口
+
+交给地图应用的是整个生成目录，而不是单独的 `build.json`：
+
+```text
+generated/
+├─ data/display/
+│  ├─ buildings.geojson
+│  ├─ hallways.geojson
+│  ├─ routes.geojson
+│  └─ different-level.geojson
+├─ data/routing/
+│  ├─ manifest.json
+│  └─ manifest.files 中列出的数据文件
+├─ build.json
+├─ report.json
+└─ report.md
+```
+
+应用接入时遵循两个边界：
+
+1. 显示组件从 `data/display/` 的四个 GeoJSON 文件读取图层；
+2. 路线组件先读取 `data/routing/manifest.json`，再按 `manifest.files` 加载路线文件，并通过路线运行时的公共接口构建和规划路线。
+
+`build.json` 用于记录 builder、preset、输入快照、输出文件和校验状态；`report.json` 与 `report.md` 用于追溯和人工确认。应用运行时不需要读取原始快照，也不应依赖 builder 工作区的绝对路径。
+
 ## 数据源变化
 
 数据源更新时，建议：
@@ -175,6 +201,46 @@ npm run test:umn
 ```
 
 该测试只读取指定仓库中的快照和库数据，不会修改该仓库。联网抓取测试需要额外设置 `CMB_LIVE_FETCH=1`，抓取的数据不应提交到 Git。
+
+### 直接使用预留接口
+
+显示数据可以直接作为 `CampusMap` 的四个图层来源：
+
+```svelte
+import { CampusMap } from 'umn-campus-map';
+
+const sources = {
+  buildings: '/data/display/buildings.geojson',
+  hallways: '/data/display/hallways.geojson',
+  routes: '/data/display/routes.geojson',
+  differentLevel: '/data/display/different-level.geojson'
+};
+
+<CampusMap gopherWaySources={sources} networkName="Campus Network" />
+```
+
+路线数据通过 `routing/core` 的公共接口加载和规划：
+
+```ts
+import { loadRouteGraph, planHybridRoute } from 'umn-campus-map/routing/core';
+
+const manifestUrl = '/data/routing/manifest.json';
+const manifest = await fetch(manifestUrl).then((response) => response.json());
+const sources = {
+  manifest: manifestUrl,
+  ...Object.fromEntries(
+    Object.entries(manifest.files).map(([key, file]) => [key, `/data/routing/${file}`])
+  )
+};
+
+const graph = await loadRouteGraph({
+  sources
+});
+
+const route = await planHybridRoute({ graph, origin, destination });
+```
+
+生成的网站模板就是这套接口的一个实际接入示例；它使用生成目录中的数据，不读取库内置的校园路线数据。
 
 ## 开发
 

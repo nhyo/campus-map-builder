@@ -1,5 +1,20 @@
 # campus-map-builder
 
+<p align="center">
+  <a href="#中文"><img alt="中文" src="https://img.shields.io/badge/中文-Simplified%20Chinese-2563eb?style=for-the-badge"></a>
+  <a href="#english"><img alt="English" src="https://img.shields.io/badge/English-README-2563eb?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="https://nodejs.org/"><img alt="Node.js >= 24" src="https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white"></a>
+  <a href="https://opensource.org/licenses/MIT"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-yellow.svg"></a>
+  <a href="#构建元数据和交接"><img alt="Data format 2.0.0" src="https://img.shields.io/badge/data%20format-2.0.0-2563eb"></a>
+</p>
+
+<a id="中文"></a>
+
+## 中文
+
 `campus-map-builder` 是一个通用的校园地图数据构建工具。它负责抓取原始地图数据、处理和转换 GeoJSON、构建路线数据、执行校验，并生成可以交给地图应用使用的数据目录和静态网站。
 
 项目关系如下：
@@ -201,7 +216,9 @@ UMN E2E 测试会读取指定仓库中的快照和库数据进行比较，不会
 
 ---
 
-# campus-map-builder
+<a id="english"></a>
+
+## English
 
 `campus-map-builder` is a general-purpose campus map data builder. It fetches source data, transforms and validates GeoJSON, builds routing data, and generates a portable data directory and static map site for a map application.
 

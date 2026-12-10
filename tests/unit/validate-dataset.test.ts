@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
-import { TWIN_CITIES_BOUNDS } from 'umn-campus-map/routing';
+import { TWIN_CITIES_BOUNDS } from 'umn-campus-map/routing/core';
 import { locateDataset, validateDataset } from '../../src/validate/dataset.ts';
 
 const displayDir = dirname(fileURLToPath(import.meta.resolve('umn-campus-map/data/gopher-way/routes.geojson')));

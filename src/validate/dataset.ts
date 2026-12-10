@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FeatureCollection } from 'geojson';
-import { parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing';
+import { parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing/core';
 import { LAYERS, LAYER_FILES, LINE_LAYERS, type Bounds, type LayerName } from '../config/types.ts';
 import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
 import { IssueList } from '../report/issues.ts';

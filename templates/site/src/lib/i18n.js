@@ -4,6 +4,25 @@
 
 export const LOCALES = /** @type {const} */ (['zh-CN', 'en']);
 
+/** Warnings with a fixed text (umn-campus-map: routing/text.ts FIXED_WARNINGS), in Chinese. */
+const WARNINGS_ZH = {
+	'estimated-times': '时间是项目估算值，不是官方步行时间。',
+	closed: '经过官方标为关闭的路段。',
+	restricted: '经过部分关闭（受限）的路段。',
+	'status-unknown': '开放或关闭状态未知。',
+	'assumed-open': '按项目规则假定双向开放（没有实时状态）。',
+	'inferred-connections': '部分连接是从数据推断的，不是官方说明。',
+	'unknown-connections': '使用了需要人工确认的占位连接。',
+	'unknown-accessibility': '无障碍情况未知。',
+	'same-building-assumption': '假定同一建筑内各部分相通；具体走法（以及是否有楼梯或电梯）不在数据里。',
+	'schematic-geometry': '部分路段画的是两点之间的直线，不是实际路径。',
+	'card-access-unknown': '是否需要刷卡或开门未知。',
+	'direction-unknown': '通行方向规则未知。',
+	'outdoor-stairs': '室外有台阶。',
+	'outdoor-rule': '室外路来自 OpenStreetMap，按项目规则视为人人可走（不考虑天气、施工和交通）。',
+	'synthetic-entrance': '该建筑没有标出的入口：路线使用建筑离室外路最近的一点。'
+};
+
 export const messages = {
 	'zh-CN': {
 		languageName: '中文',
@@ -54,8 +73,27 @@ export const messages = {
 			'outdoor-only': '全程室外步行',
 			'full-external-fallback': '两地之间没有室内通道，全程室外步行'
 		},
-		stepsEnglish: '步骤说明暂时只有英文。',
-		noRoute: '没有找到路线。可以换一个楼层，或取消“只走无障碍路线”再试。'
+		noRoute: '没有找到路线。',
+		warningsTitle: (n) => `注意事项（${n}）`,
+		warning: (w) => {
+			const p = w.params ?? {};
+			switch (w.code) {
+				case 'snap-distance':
+					return p.endpoint
+						? `${p.endpoint === 'origin' ? '起点' : '终点'}离最近的室外路或入口 ${Math.round(p.distanceMeters ?? 0)} 米，这一段没有规划。`
+						: `给定位置和室外路网之间最多有 ${Math.round(p.distanceMeters ?? 0)} 米没有规划。`;
+				case 'external-provider':
+					return `室外步行由 ${w.providerId} 规划，不在本数据集里。`;
+				case 'no-gopher-way':
+					return `这条路线不经过${p.networkName}，是 ${w.providerId} 规划的室外路线。`;
+				case 'provider-error':
+					return `${w.providerId} 出错：${p.detail}`;
+				case 'stale-status':
+					return p.reason === 'live-unavailable' ? `读不到实时状态（${p.detail}），使用 ${p.updatedAt ?? '日期不明'} 的状态数据。` : `状态数据来自 ${p.updatedAt}，可能已过时。`;
+				default:
+					return WARNINGS_ZH[w.code] ?? w.message;
+			}
+		}
 	},
 	en: {
 		languageName: 'English',
@@ -106,8 +144,10 @@ export const messages = {
 			'outdoor-only': 'Outdoors all the way',
 			'full-external-fallback': 'No indoor connection between the two: outdoors all the way'
 		},
-		stepsEnglish: '',
-		noRoute: 'No route found. Try another floor, or turn off the step-free option.'
+		noRoute: 'No route found.',
+		warningsTitle: (n) => `Things to know (${n})`,
+		// The planner's own English text.
+		warning: (w) => w.message
 	}
 };
 

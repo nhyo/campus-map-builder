@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { asset } from '$app/paths';
-	import { CAMPUS_MAP_LABELS_ZH_CN, CampusMap, type CampusMapIndex, type GopherWayStatus } from 'umn-campus-map';
+	import { CAMPUS_MAP_LABELS_ZH_CN, CampusMap, resolveLabels, type CampusMapIndex, type GopherWayStatus } from 'umn-campus-map';
 	import site from '#lib/site.config.json';
 	import { LOCALES, floorText, messages } from '#lib/i18n.js';
 	import RoutePanel from '#lib/RoutePanel.svelte';
@@ -95,7 +95,7 @@
 		{/if}
 
 		{#if tab === 'route'}
-			<RoutePanel {m} {locale} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} bind:plannedRoute />
+			<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} bind:plannedRoute />
 		{:else if status === 'error'}
 			<p role="alert">{m.loadError}</p>
 		{:else if !index}

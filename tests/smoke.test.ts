@@ -8,13 +8,13 @@ import {
 	networkNameOf,
 	parseRouteData,
 	validateRouteData
-} from 'umn-campus-map/routing';
+} from 'umn-campus-map/routing/core';
 import { SCHEMA_NAMES, createSchemaValidators } from '../src/validate/schemas.ts';
 
 describe('umn-campus-map from the Release', () => {
-	it('is version 0.13.0 and reads data format 2.0.0', async () => {
+	it('is version 0.15.1 and reads data format 2.0.0', async () => {
 		const pkg = JSON.parse(await readFile(new URL('../node_modules/umn-campus-map/package.json', import.meta.url), 'utf8'));
-		assert.equal(pkg.version, '0.13.0');
+		assert.equal(pkg.version, '0.15.1');
 		assert.equal(DATA_FORMAT_VERSION, '2.0.0');
 		for (const fn of [convertRouteDataFiles, networkNameOf, parseRouteData, validateRouteData]) {
 			assert.equal(typeof fn, 'function');

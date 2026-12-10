@@ -24,8 +24,8 @@ const pkg = (name: string): { version: string } =>
 
 /** Versions of this tool and of the umn-campus-map release it uses. */
 export function versions(): { builder: string; library: string } {
-	// package.json is not in the library's exports: go up from dist/routing.js.
-	const library = JSON.parse(readFileSync(new URL('../package.json', import.meta.resolve('umn-campus-map/routing')), 'utf8')) as {
+	// package.json is not in the library's exports: go up from dist/<entry>.js.
+	const library = JSON.parse(readFileSync(new URL('../package.json', import.meta.resolve('umn-campus-map/routing/core')), 'utf8')) as {
 		version: string;
 	};
 	return { builder: pkg('../../package.json').version, library: library.version };

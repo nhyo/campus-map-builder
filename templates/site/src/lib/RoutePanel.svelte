@@ -3,10 +3,11 @@
 	// planned route's summary and steps. The route itself is drawn by CampusMap.
 	import { asset } from '$app/paths';
 	import { loadGraph, planRoute } from '#lib/route.js';
+	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 
-	/** @type {{ m: any, locale: string, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, plannedRoute: any }} */
-	let { m, locale, index, allowUnknownAccessibility, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
@@ -59,6 +60,18 @@
 	}
 
 	const minutes = (seconds) => Math.max(1, Math.round(seconds / 60));
+	// Steps, failure reasons and warnings in the page language, from the route's data.
+	const steps = $derived(
+		result?.route.status === 'success'
+			? result.route.legs.flatMap((leg) => leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions)
+			: []
+	);
+	const failure = $derived(result && result.route.status !== 'success' ? failedRouteLines(labels, result.route) : []);
+	const warnings = $derived(
+		result?.route.status === 'success'
+			? [...new Map(result.route.warnings.map((w) => [w.code, w])).values()].map((w) => ({ severity: w.severity, text: m.warning(w) }))
+			: []
+	);
 </script>
 
 <section class="route" aria-label={m.route}>
@@ -125,14 +138,26 @@
 					<strong>{m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
 					<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>
 				</div>
-				<ol class="steps" lang="en">
-					{#each result.steps as step, i (i)}
+				<ol class="steps">
+					{#each steps as step, i (i)}
 						<li>{step}</li>
 					{/each}
 				</ol>
-				{#if locale !== 'en'}<p class="muted note">{m.stepsEnglish}</p>{/if}
+				{#if warnings.length}
+					<details class="warnings">
+						<summary>{m.warningsTitle(warnings.length)}</summary>
+						<ul>
+							{#each warnings as warning, i (i)}
+								<li class={warning.severity}>{warning.text}</li>
+							{/each}
+						</ul>
+					</details>
+				{/if}
 			{:else}
-				<p role="status">{m.noRoute}</p>
+				<div role="status">
+					<p>{m.noRoute}</p>
+					{#each failure as line, i (i)}<p class="muted">{line}</p>{/each}
+				</div>
 			{/if}
 		{/if}
 	{/if}
@@ -209,7 +234,18 @@
 		font-size: 0.85rem;
 		margin: 0;
 	}
-	.note {
-		font-size: 0.78rem;
+	.warnings {
+		font-size: 0.82rem;
+		color: #5b6875;
+	}
+	.warnings ul {
+		margin: 0.3rem 0 0;
+		padding-left: 1.1rem;
+		display: grid;
+		gap: 0.2rem;
+	}
+	.warnings li.warning,
+	.warnings li.error {
+		color: #8a4b00;
 	}
 </style>

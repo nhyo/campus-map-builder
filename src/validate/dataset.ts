@@ -1,0 +1,169 @@
+// Checks a finished data set: every file against the library's JSON Schemas, then the
+// routing data (when there is a manifest) with parseRouteData + validateRouteData.
+
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { FeatureCollection } from 'geojson';
+import { parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing';
+import { LAYERS, LAYER_FILES, LINE_LAYERS, type Bounds, type LayerName } from '../config/types.ts';
+import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
+import { IssueList } from '../report/issues.ts';
+import { createSchemaValidators, type FileSchemaName } from './schemas.ts';
+import { DEFAULT_BOUNDS_MARGIN_METERS } from '../display/build.ts';
+
+/** `manifest.files` key -> schema name. */
+const ROUTING_SCHEMAS: Record<string, FileSchemaName> = {
+	nodes: 'nodes',
+	edges: 'edges',
+	accessPoints: 'access-points',
+	verticalConnectors: 'vertical-connectors',
+	segmentAttributes: 'segment-attributes',
+	routeStatus: 'route-status',
+	outdoorNetwork: 'outdoor-network',
+	buildings: 'buildings'
+};
+
+export interface DatasetLocation {
+	/** Folder with the four display files. */
+	displayDir: string;
+	/** Folder with manifest.json, if there is routing data. */
+	routingDir: string | null;
+}
+
+/** Accepts a build output folder (data/display, data/routing) or a folder with the files themselves. */
+export function locateDataset(dir: string): DatasetLocation {
+	const nested = join(dir, 'data', 'display');
+	const displayDir = existsSync(nested) ? nested : dir;
+	const routingCandidates = [join(dir, 'data', 'routing'), dir];
+	const routingDir = routingCandidates.find((d) => existsSync(join(d, 'manifest.json'))) ?? null;
+	return { displayDir, routingDir };
+}
+
+export interface DatasetValidation {
+	issues: IssueList;
+	bounds: Bounds | null;
+	segmentIds: string[];
+	routing: { checked: boolean; networkName?: string; counts?: Record<string, number> };
+}
+
+export interface ValidateDatasetOptions {
+	/** Coordinates must fall in this box. Default: the display data's extent plus 300 m. */
+	bounds?: Bounds | null;
+}
+
+const readJson = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
+
+export async function validateDataset(location: DatasetLocation, options: ValidateDatasetOptions = {}): Promise<DatasetValidation> {
+	const issues = new IssueList();
+	const { validator } = await createSchemaValidators();
+	const box = new BoundsBuilder();
+	const segmentIds: string[] = [];
+
+	for (const layer of LAYERS) {
+		const name = LAYER_FILES[layer];
+		const path = join(location.displayDir, name);
+		if (!existsSync(path)) {
+			issues.add({ code: 'missing-file', severity: 'error', layer, params: { name } });
+			continue;
+		}
+		let data: FeatureCollection;
+		try {
+			data = (await readJson(path)) as FeatureCollection;
+		} catch (error) {
+			issues.add({ code: 'input-read', severity: 'error', layer, file: path, params: { reason: (error as Error).message } });
+			continue;
+		}
+		const schema: FileSchemaName = LINE_LAYERS.has(layer) ? 'display-lines' : 'display-areas';
+		const validate = validator(schema);
+		if (!validate(data)) {
+			const errors = (validate.errors ?? []).slice(0, 5).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ');
+			issues.add({ code: 'schema', severity: 'error', layer, file: path, params: { schema: `${schema}.schema.json`, errors } });
+		}
+		for (const feature of data.features ?? []) {
+			for (const p of positionsOf(feature?.geometry as never)) box.add(p);
+			const id = feature?.properties?.featureId;
+			if (LINE_LAYERS.has(layer) && id !== undefined && id !== null) segmentIds.push(`${layer as LayerName}:${id}`);
+		}
+	}
+
+	const dataBounds = box.toBounds();
+	const bounds = options.bounds ?? (dataBounds ? expandBounds(dataBounds, DEFAULT_BOUNDS_MARGIN_METERS) : null);
+	const routing: DatasetValidation['routing'] = { checked: false };
+
+	if (location.routingDir) {
+		const manifestPath = join(location.routingDir, 'manifest.json');
+		const raw: Record<string, unknown> = {};
+		let readable = true;
+		try {
+			raw.manifest = await readJson(manifestPath);
+		} catch (error) {
+			issues.add({ code: 'input-read', severity: 'error', file: manifestPath, params: { reason: (error as Error).message } });
+			readable = false;
+		}
+		if (readable) {
+			const manifestValid = validator('manifest');
+			if (!manifestValid(raw.manifest)) {
+				const errors = (manifestValid.errors ?? []).slice(0, 5).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ');
+				issues.add({ code: 'schema', severity: 'error', file: manifestPath, params: { schema: 'manifest.schema.json', errors } });
+			}
+			const files = ((raw.manifest as { files?: Record<string, string> }).files ?? {}) as Record<string, string>;
+			for (const [key, name] of Object.entries(files)) {
+				const path = join(location.routingDir, name);
+				const schema = ROUTING_SCHEMAS[key];
+				if (!existsSync(path)) {
+					issues.add({ code: 'missing-file', severity: 'error', params: { name } });
+					readable = false;
+					continue;
+				}
+				try {
+					raw[key] = await readJson(path);
+				} catch (error) {
+					issues.add({ code: 'input-read', severity: 'error', file: path, params: { reason: (error as Error).message } });
+					readable = false;
+					continue;
+				}
+				if (!schema) continue;
+				const validate = validator(schema);
+				if (!validate(raw[key])) {
+					const errors = (validate.errors ?? []).slice(0, 5).map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ');
+					issues.add({ code: 'schema', severity: 'error', file: path, params: { schema: `${schema}.schema.json`, errors } });
+				}
+			}
+		}
+		if (readable) {
+			const manifest = raw.manifest as { thresholdsMeters?: Record<string, number>; network?: { name?: string }; counts?: Record<string, number> };
+			const thresholds = manifest.thresholdsMeters ?? {};
+			const data = parseRouteData(raw as unknown as RawRouteData);
+			const report = validateRouteData(data, {
+				bounds: bounds ?? undefined,
+				knownSegmentIds: segmentIds,
+				maxSchematicLinkMeters: thresholds.entranceOutdoorMeters,
+				maxSyntheticLinkMeters: thresholds.syntheticEntranceOutdoorMeters
+			});
+			for (const [severity, list] of [
+				['error', report.errors],
+				['warning', report.warnings]
+			] as const) {
+				const byCheck = new Map<string, typeof list>();
+				for (const item of list) byCheck.set(item.check, [...(byCheck.get(item.check) ?? []), item]);
+				for (const [check, items] of byCheck) {
+					issues.add({
+						code: 'route-validation',
+						severity,
+						params: {
+							check,
+							count: items.length,
+							message: items[0]!.message,
+							ids: items.map((i) => i.id).filter(Boolean).slice(0, 20)
+						}
+					});
+				}
+			}
+			routing.checked = true;
+			routing.networkName = manifest.network?.name;
+			routing.counts = report.checked;
+		}
+	}
+	return { issues, bounds, segmentIds: segmentIds.sort(), routing };
+}

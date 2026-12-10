@@ -1,0 +1,64 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { loadConfig } from '../config/load.ts';
+import type { Bounds } from '../config/types.ts';
+import { renderJson, renderMarkdown } from '../report/write.ts';
+import { locateDataset, validateDataset } from '../validate/dataset.ts';
+import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
+import { EXIT, UsageError, print, type CommonOptions } from './common.ts';
+
+function parseBounds(text: string): Bounds {
+	const parts = text.split(',').map((v) => Number(v.trim()));
+	if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) throw new UsageError('--bounds needs south,west,north,east');
+	const [south, west, north, east] = parts as [number, number, number, number];
+	if (south >= north || west >= east) throw new UsageError('--bounds: south < north and west < east');
+	return { south, west, north, east };
+}
+
+export async function runValidate(options: CommonOptions, extra: { data?: string; bounds?: string }): Promise<number> {
+	let dir: string;
+	let bounds: Bounds | null = extra.bounds ? parseBounds(extra.bounds) : null;
+	if (extra.data) {
+		dir = resolve(extra.data);
+	} else if (existsSync(options.config)) {
+		const loaded = await loadConfig(options.config, { vars: options.vars });
+		dir = loaded.outputDir;
+		if (!bounds && typeof loaded.config.bounds === 'object') bounds = loaded.config.bounds;
+	} else {
+		throw new UsageError(`no --data folder and no ${options.config}`);
+	}
+	if (!existsSync(dir)) throw new UsageError(`${dir} does not exist`);
+	if (!bounds && existsSync(join(dir, BUILD_INFO_FILE))) {
+		bounds = ((JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo).bounds ?? null);
+	}
+
+	const result = await validateDataset(locateDataset(dir), { bounds });
+	const fmt = (b: Bounds | null) => (b ? `${b.south}, ${b.west} – ${b.north}, ${b.east}` : '—');
+	const input = {
+		title: { 'zh-CN': '数据集校验', en: 'Data set validation' },
+		generatedAt: new Date().toISOString(),
+		baseDir: dir,
+		issues: result.issues,
+		sections: [
+			{
+				title: { 'zh-CN': '检查了什么', en: 'What was checked' },
+				notes: [
+					{ 'zh-CN': `目录：${dir}`, en: `Folder: ${dir}` },
+					{ 'zh-CN': `显示数据：4 个文件，JSON Schema`, en: 'Display data: 4 files, JSON Schema' },
+					{
+						'zh-CN': result.routing.checked
+							? `路线数据：JSON Schema + validateRouteData（网络名称 ${result.routing.networkName ?? '—'}）`
+							: '路线数据：没有 manifest.json，未检查',
+						en: result.routing.checked
+							? `Routing data: JSON Schema + validateRouteData (network ${result.routing.networkName ?? '—'})`
+							: 'Routing data: no manifest.json, not checked'
+					},
+					{ 'zh-CN': `bounds：${fmt(result.bounds)}`, en: `Bounds: ${fmt(result.bounds)}` }
+				]
+			}
+		]
+	};
+	print(options.json ? JSON.stringify(renderJson(input), null, 2) : renderMarkdown(input, options.lang));
+	return result.issues.hasErrors ? EXIT.dataErrors : EXIT.ok;
+}

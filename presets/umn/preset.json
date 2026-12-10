@@ -1,0 +1,38 @@
+{
+	"name": "umn",
+	"description": "University of Minnesota Twin Cities: the UMN ArcGIS Gopher Way layers. Only mapping rules and layer names; no data. Set UMN_ARCGIS to the folder with the ArcGIS GeoJSON snapshots (umn-campus-map: data/sources/arcgis). The ArcGIS services publish no per-floor building outlines or hallway areas: give inputs.buildings / inputs.hallways yourself if you have them.",
+	"network": { "name": "Gopher Way" },
+	"inputs": {
+		"routes": [{ "file": "${UMN_ARCGIS}/GW_ROUTE.geojson" }],
+		"differentLevel": [{ "file": "${UMN_ARCGIS}/GW_PORTION_DIFFERENT_LEVEL.geojson" }]
+	},
+	"fields": {
+		"buildingId": {
+			"firstOf": [
+				{
+					"field": "SITE_BUILDING_FLOOR",
+					"transform": ["trim"],
+					"match": "^(\\d{2})-([0-9A-Z]{3,4})-([0-9A-Z]{2})$",
+					"value": "$1-$2"
+				},
+				{ "field": "BLDG_NAME_LABEL", "transform": ["trim"], "prefix": "name:" },
+				{ "field": "SITE_BUILDING_FLOOR", "transform": ["trim"], "match": "^(.*?)\\s*-[^-]*$", "value": "$1", "prefix": "raw:" },
+				{ "field": "SITE_BUILDING_FLOOR", "transform": ["trim"], "match": "^([^-]+)$", "value": "$1", "prefix": "raw:" }
+			]
+		},
+		"floor": {
+			"firstOf": [
+				{
+					"field": "SITE_BUILDING_FLOOR",
+					"transform": ["trim"],
+					"match": "^(\\d{2})-([0-9A-Z]{3,4})-([0-9A-Z]{2})$",
+					"value": "$3"
+				},
+				{ "field": "SITE_BUILDING_FLOOR", "match": "-\\s*([^-]*?)\\s*$", "value": "$1" }
+			],
+			"default": "unspecified"
+		},
+		"buildingName": { "field": "BLDG_NAME_LABEL", "transform": ["trim"] },
+		"featureId": { "field": "OBJECTID" }
+	}
+}

@@ -13,6 +13,7 @@ import { runBuild } from './build.ts';
 import { runSite } from './site.ts';
 import { runValidate } from './validate.ts';
 import { runFetchCommand } from './fetch.ts';
+import { runCompare } from './compare.ts';
 import { EXIT, UsageError, type CommonOptions } from './common.ts';
 
 const USAGE = `campus-map-builder <command> [options]
@@ -22,6 +23,7 @@ Commands:
   validate   Check a data set with the JSON Schemas and validateRouteData
   site       Generate the static map site (add --build to build it)
   fetch      Download the sources of the config's fetch section (raw snapshots + index.json)
+  compare    Compare two data sets: compare <A> <B> (display, routing, planned routes)
 
 Options:
   --config <path>     Config file (default: ./campus-map.config.json)
@@ -34,6 +36,9 @@ Options:
                       fetch: output folder (default: sources/ next to the config)
   --only a,b          fetch: only these sources (index.json keeps the others)
   --dry-run           fetch: list what would be downloaded
+  --routes <file>     compare: JSON list of routes to plan on both data sets
+  --sample <n>        compare: also plan n random building pairs (--seed, default 1)
+  --out <dir>         compare: write comparison.md and comparison.json there
   --display-only      build: display data only, no routing data
   --build             site: also run npm install and npm run build
   -h, --help          Show this help
@@ -62,6 +67,9 @@ async function main(argv: string[]): Promise<number> {
 			bounds: { type: 'string' },
 			out: { type: 'string' },
 			only: { type: 'string' },
+			routes: { type: 'string' },
+			sample: { type: 'string' },
+			seed: { type: 'string' },
 			'dry-run': { type: 'boolean', default: false },
 			build: { type: 'boolean', default: false },
 			'display-only': { type: 'boolean', default: false },
@@ -87,6 +95,8 @@ async function main(argv: string[]): Promise<number> {
 			return runValidate(common, { data: values.data, bounds: values.bounds });
 		case 'site':
 			return runSite(common, { out: values.out, build: values.build });
+		case 'compare':
+			return runCompare(common, positionals.slice(1), { routes: values.routes, sample: values.sample, seed: values.seed, out: values.out });
 		case 'fetch':
 			return runFetchCommand(common, { out: values.out, only: values.only, dryRun: values['dry-run'] });
 		default:

@@ -31,11 +31,11 @@ export interface DatasetLocation {
 	routingDir: string | null;
 }
 
-/** Accepts a build output folder (data/display, data/routing) or a folder with the files themselves. */
 export function locateDataset(dir: string): DatasetLocation {
-	const nested = join(dir, 'data', 'display');
-	const displayDir = existsSync(nested) ? nested : dir;
-	const routingCandidates = [join(dir, 'data', 'routing'), dir];
+	// build output (data/display, data/routing), umn-campus-map's package layout
+	// (gopher-way/, routing/ — e.g. node_modules/umn-campus-map/dist/data), or one folder.
+	const displayDir = [join(dir, 'data', 'display'), join(dir, 'gopher-way')].find((d) => existsSync(d)) ?? dir;
+	const routingCandidates = [join(dir, 'data', 'routing'), join(dir, 'routing'), dir];
 	const routingDir = routingCandidates.find((d) => existsSync(join(d, 'manifest.json'))) ?? null;
 	return { displayDir, routingDir };
 }

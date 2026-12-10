@@ -925,6 +925,188 @@
 					"type": "string"
 				}
 			}
+		},
+		"fetch": {
+			"type": "object",
+			"description": "Sources the fetch command downloads.",
+			"additionalProperties": false,
+			"properties": {
+				"arcgis": {
+					"type": "object",
+					"required": [
+						"baseUrl",
+						"layers"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"baseUrl": {
+							"type": "string",
+							"minLength": 1
+						},
+						"index": {
+							"type": "object",
+							"additionalProperties": {
+								"type": "string"
+							}
+						},
+						"layers": {
+							"type": "array",
+							"items": {
+								"type": "object",
+								"required": [
+									"name",
+									"service",
+									"layer"
+								],
+								"additionalProperties": false,
+								"properties": {
+									"name": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9_.-]+$"
+									},
+									"service": {
+										"type": "string",
+										"minLength": 1
+									},
+									"layer": {
+										"type": "integer",
+										"minimum": 0
+									},
+									"where": {
+										"type": "string",
+										"minLength": 1
+									},
+									"outFields": {
+										"type": "string",
+										"minLength": 1
+									}
+								}
+							}
+						}
+					}
+				},
+				"webMapSketches": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"required": [
+							"name",
+							"item",
+							"titleMatches"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"name": {
+								"type": "string",
+								"pattern": "^[A-Za-z0-9_.-]+$"
+							},
+							"item": {
+								"type": "string",
+								"minLength": 1
+							},
+							"titleMatches": {
+								"type": "string",
+								"minLength": 1
+							},
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"portal": {
+								"type": "string",
+								"minLength": 1
+							}
+						}
+					}
+				},
+				"overpass": {
+					"type": "object",
+					"required": [
+						"area"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"name": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_.-]+$"
+						},
+						"path": {
+							"type": "string",
+							"minLength": 1
+						},
+						"endpoint": {
+							"type": "string",
+							"minLength": 1
+						},
+						"area": {
+							"oneOf": [
+								{
+									"type": "object",
+									"required": [
+										"bbox"
+									],
+									"additionalProperties": false,
+									"properties": {
+										"bbox": {
+											"type": "array",
+											"items": {
+												"type": "number"
+											},
+											"minItems": 4,
+											"maxItems": 4
+										}
+									}
+								},
+								{
+									"type": "object",
+									"required": [
+										"polygon"
+									],
+									"additionalProperties": false,
+									"properties": {
+										"polygon": {
+											"type": "array",
+											"minItems": 3,
+											"items": {
+												"type": "array",
+												"items": {
+													"type": "number"
+												},
+												"minItems": 2,
+												"maxItems": 2
+											}
+										}
+									}
+								}
+							]
+						},
+						"excludeHighway": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"nodes": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"keepWayTags": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"keepNodeTags": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					}
+				}
+			}
 		}
 	},
 	"$defs": {

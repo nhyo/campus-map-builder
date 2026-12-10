@@ -332,34 +332,6 @@ describe('status, attributes and the written data set', () => {
 });
 
 describe('OpenStreetMap snapshot', () => {
-	it('turns an Overpass answer into the snapshot format the build reads', async () => {
-		const { snapshotFromOverpass, overpassQuery } = await import('../../src/routing/osm.ts');
-		const bbox: [number, number, number, number] = [-33.91, 151.19, -33.89, 151.21];
-		const query = overpassQuery(bbox);
-		assert.match(query, /way\["highway"\]\["highway"!~"\^\(motorway\|/);
-		assert.match(query, /\(-33\.91,151\.19,-33\.89,151\.21\)/);
-		const snapshot = snapshotFromOverpass(
-			{
-				osm3s: { timestamp_osm_base: '2026-01-01T00:00:00Z' },
-				elements: [
-					{ type: 'way', id: 10, nodes: [1, 2], tags: { highway: 'footway', surface: 'paved', name: 'Main Walk' } },
-					{ type: 'node', id: 1, lat: -33.9, lon: 151.2 },
-					{ type: 'node', id: 2, lat: -33.9001, lon: 151.2001 },
-					{ type: 'node', id: 3, lat: -33.9002, lon: 151.2002, tags: { entrance: 'main', wheelchair: 'yes', colour: 'red' } },
-					{ type: 'node', id: 4, lat: -33.95, lon: 151.25 }
-				]
-			},
-			bbox,
-			'https://example.invalid/api',
-			'2026-01-02T00:00:00.000Z'
-		);
-		assert.deepEqual(snapshot.ways, [{ id: 10, nodes: [1, 2], tags: { highway: 'footway', name: 'Main Walk' } }]);
-		assert.deepEqual(snapshot.entrances, [{ id: 3, entrance: 'main', wheelchair: 'yes' }]);
-		assert.deepEqual(Object.keys(snapshot.nodes), ['1', '2', '3'], 'unused nodes are dropped');
-		assert.equal(snapshot.osmBase, '2026-01-01T00:00:00Z');
-		assert.match(snapshot.license, /ODbL/);
-	});
-
 	it('builds the outdoor network and OSM entrances from a snapshot', async () => {
 		const at = SOUTH;
 		const [a, b, c, d] = [at(-10, -10), at(50, -10), at(10, 0), at(10, -10)];

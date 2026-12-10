@@ -1264,7 +1264,7 @@ export function addAccessPoints(net: Network): void {
 /** Segments from the display line layers. */
 export function segmentsFrom(
 	collections: Record<'routes' | 'differentLevel', { features: Feature[] }>,
-	layerInfo: Record<'routes' | 'differentLevel', { layer: string; sourceName: string; url?: string }>,
+	layerInfo: Record<'routes' | 'differentLevel', { layer: string; sourceName: string; url?: string; updatedAt?: string }>,
 	fields: (feature: Feature) => { createdAt?: unknown; updatedAt?: unknown; environment?: unknown; siteBuildingFloor?: unknown }
 ): Segment[] {
 	const out: Segment[] = [];
@@ -1284,7 +1284,7 @@ export function segmentsFrom(
 				buildingName: (p.buildingName as string | undefined) ?? null,
 				lines: linesOf(feature.geometry as never),
 				createdAt: isoDate(extra.createdAt),
-				updatedAt: isoDate(extra.updatedAt),
+				updatedAt: isoDate(extra.updatedAt) ?? layerInfo[layer].updatedAt,
 				environment: typeof extra.environment === 'string' ? extra.environment : undefined,
 				siteBuildingFloor: extra.siteBuildingFloor === undefined || extra.siteBuildingFloor === null ? undefined : String(extra.siteBuildingFloor)
 			});

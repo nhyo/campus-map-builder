@@ -9,6 +9,7 @@ import { WGS84_NAMES, matchesWhere } from '../display/build.ts';
 import { evaluate, isEmpty, type EvaluationContext } from '../mapping/expression.ts';
 import type { IssueList } from '../report/issues.ts';
 import { SOURCE_FIELDS, SOURCE_KINDS, type RoutingInputSpec, type SourceKind } from './settings.ts';
+import { indexEntry } from '../fetch/source-index.ts';
 
 export interface Provenance {
 	source: string;
@@ -35,6 +36,9 @@ export interface SourceLayerInfo {
 	layer: string;
 	title?: string;
 	url?: string;
+	where?: string;
+	/** Snapshot file, for reading its index.json. */
+	file: string;
 	featureCount: number;
 	/** Latest edit date: from the input, else the newest `updatedAt` of its features. */
 	dataLastEditDate?: string;
@@ -54,15 +58,19 @@ export function isoDate(value: unknown): string | undefined {
 
 export const layerNameOf = (input: RoutingInputSpec): string => input.layer ?? basename(input.file, extname(input.file));
 
-/** Sharable `source`, `sourceLayer`, … for a feature of a layer. */
+/**
+ * `source`, `sourceLayer`, … for a feature of a layer. URL and edit date come from the
+ * config, else from the index.json next to the snapshot; a feature's own edit date wins.
+ */
 export function provenanceOf(input: RoutingInputSpec, objectId: string | number, convertedAt: string, updatedAt?: unknown): Provenance {
 	const layer = layerNameOf(input);
+	const entry = indexEntry(input.file, layer);
 	return {
 		source: input.sourceName ?? layer,
 		sourceLayer: layer,
 		sourceObjectId: objectId,
-		sourceUrl: input.url,
-		sourceUpdatedAt: isoDate(updatedAt) ?? isoDate(input.updatedAt),
+		sourceUrl: input.url ?? entry?.url,
+		sourceUpdatedAt: isoDate(updatedAt) ?? isoDate(input.updatedAt) ?? entry?.updatedAt,
 		convertedAt
 	};
 }
@@ -135,7 +143,17 @@ async function readSource(
 				params: { kind, reason, count: indexes.length }
 			});
 		}
-		layers.push({ kind, layer, title: input.title, url: input.url, featureCount: count, dataLastEditDate: isoDate(input.updatedAt) ?? newest });
+		const entry = indexEntry(input.file, layer);
+		layers.push({
+			kind,
+			layer,
+			file: input.file,
+			title: input.title ?? entry?.title,
+			url: input.url ?? entry?.url,
+			where: entry?.where,
+			featureCount: entry?.featureCount ?? count,
+			dataLastEditDate: isoDate(input.updatedAt) ?? entry?.updatedAt ?? newest
+		});
 	}
 	return out;
 }

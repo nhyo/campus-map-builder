@@ -63,7 +63,7 @@ describe('UMN display data', { skip }, () => {
 		const loaded = await resolveConfig(
 			{
 				preset: 'umn',
-				vars: { UMN_ARCGIS: arcgis },
+				vars: { UMN_SOURCES: join(repo!, 'data', 'sources') },
 				inputs: {
 					buildings: [{ file: join(dir, 'buildings.geojson') }],
 					hallways: [{ file: join(dir, 'hallways.geojson') }]

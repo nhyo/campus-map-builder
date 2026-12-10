@@ -1,26 +1,36 @@
 {
 	"name": "umn",
-	"description": "University of Minnesota Twin Cities: the UMN ArcGIS Gopher Way layers. Only mapping rules and layer names; no data. Routing uses the other ArcGIS layers and the OpenStreetMap snapshot next to them (data/sources/osm/ways.json). Set UMN_ARCGIS to the folder with the ArcGIS GeoJSON snapshots (umn-campus-map: data/sources/arcgis). The ArcGIS services publish no per-floor building outlines or hallway areas: give inputs.buildings / inputs.hallways yourself if you have them.",
+	"description": "University of Minnesota Twin Cities: the official UMN ArcGIS Gopher Way and accessibility layers, and OpenStreetMap ways around the campus. Only layer lists and mapping rules; no data. `fetch` downloads the sources; set UMN_SOURCES to the folder it wrote (arcgis/ and osm/; umn-campus-map's data/sources has the same layout).",
 	"network": {
 		"name": "Gopher Way"
 	},
 	"inputs": {
+		"buildings": [
+			{
+				"file": "${UMN_SOURCES}/arcgis/GW_FP_GROSS_AREA.geojson",
+				"layer": "GW_FP_GROSS_AREA",
+				"sourceName": "UMN ArcGIS GW_FP_GROSS_AREA"
+			}
+		],
+		"hallways": [
+			{
+				"file": "${UMN_SOURCES}/arcgis/GW_CIRCULATION_AREAS.geojson",
+				"layer": "GW_CIRCULATION_AREAS",
+				"sourceName": "UMN ArcGIS GW_CIRCULATION_AREAS"
+			}
+		],
 		"routes": [
 			{
-				"file": "${UMN_ARCGIS}/GW_ROUTE.geojson",
+				"file": "${UMN_SOURCES}/arcgis/GW_ROUTE.geojson",
 				"layer": "GW_ROUTE",
-				"sourceName": "UMN ArcGIS GW_ROUTE",
-				"title": "Gopher Way Route",
-				"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_ROUTE/FeatureServer/4"
+				"sourceName": "UMN ArcGIS GW_ROUTE"
 			}
 		],
 		"differentLevel": [
 			{
-				"file": "${UMN_ARCGIS}/GW_PORTION_DIFFERENT_LEVEL.geojson",
+				"file": "${UMN_SOURCES}/arcgis/GW_PORTION_DIFFERENT_LEVEL.geojson",
 				"layer": "GW_PORTION_DIFFERENT_LEVEL",
-				"sourceName": "UMN ArcGIS GW_PORTION_DIFFERENT_LEVEL",
-				"title": "Portion of Route on Different Level",
-				"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_PORTION_DIFFERENT_LEVEL/FeatureServer/3"
+				"sourceName": "UMN ArcGIS GW_PORTION_DIFFERENT_LEVEL"
 			}
 		]
 	},
@@ -95,11 +105,9 @@
 			"elevators": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_ELEVATORS.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_ELEVATORS.geojson",
 						"layer": "GW_ELEVATORS",
-						"sourceName": "UMN ArcGIS GW_ELEVATORS",
-						"title": "Elevator_Points",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_ELEVATORS/FeatureServer/2"
+						"sourceName": "UMN ArcGIS GW_ELEVATORS"
 					}
 				],
 				"fields": {
@@ -163,11 +171,9 @@
 			"accessibleElevators": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/Accessiblity_Map_Elevators.geojson",
+						"file": "${UMN_SOURCES}/arcgis/Accessiblity_Map_Elevators.geojson",
 						"layer": "Accessiblity_Map_Elevators",
-						"sourceName": "UMN ArcGIS Accessiblity_Map_Elevators",
-						"title": "Accessiblity_Map_Elevators",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/Accessiblity_Map_Elevators/FeatureServer/0"
+						"sourceName": "UMN ArcGIS Accessiblity_Map_Elevators"
 					}
 				],
 				"fields": {
@@ -179,11 +185,9 @@
 			"floorNameChanges": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_FLOOR_NAME_CHANGE.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_FLOOR_NAME_CHANGE.geojson",
 						"layer": "GW_FLOOR_NAME_CHANGE",
-						"sourceName": "UMN ArcGIS GW_FLOOR_NAME_CHANGE",
-						"title": "Floor Name Change",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_FLOOR_NAME_CHANGE/FeatureServer/1"
+						"sourceName": "UMN ArcGIS GW_FLOOR_NAME_CHANGE"
 					}
 				],
 				"fields": {
@@ -193,22 +197,18 @@
 			"notAccessible": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_NON_ADA_ACCESSIBLE.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_NON_ADA_ACCESSIBLE.geojson",
 						"layer": "GW_NON_ADA_ACCESSIBLE",
-						"sourceName": "UMN ArcGIS GW_NON_ADA_ACCESSIBLE",
-						"title": "GW_NON_ADA_ACCESSIBLE",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_NON_ADA_ACCESSIBLE/FeatureServer/0"
+						"sourceName": "UMN ArcGIS GW_NON_ADA_ACCESSIBLE"
 					}
 				]
 			},
 			"stairs": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_FP_LINES_STAIRS.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_FP_LINES_STAIRS.geojson",
 						"layer": "GW_FP_LINES_STAIRS",
-						"sourceName": "UMN ArcGIS GW_FP_LINES_STAIRS",
-						"title": "Lines_Clip_Stairs",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_FP_LINES_STAIRS/FeatureServer/6"
+						"sourceName": "UMN ArcGIS GW_FP_LINES_STAIRS"
 					}
 				],
 				"fields": {
@@ -272,11 +272,9 @@
 			"entrances": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/Accessible_Exterior_Entrances.geojson",
+						"file": "${UMN_SOURCES}/arcgis/Accessible_Exterior_Entrances.geojson",
 						"layer": "Accessible_Exterior_Entrances",
-						"sourceName": "UMN ArcGIS Accessible_Exterior_Entrances",
-						"title": "Accessible_Entrances",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/Accessible_Exterior_Entrances/FeatureServer/0"
+						"sourceName": "UMN ArcGIS Accessible_Exterior_Entrances"
 					}
 				],
 				"fields": {
@@ -306,11 +304,9 @@
 			"routeConnections": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GOPHER_WAY_LEVEL_CONNECTIONS.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GOPHER_WAY_LEVEL_CONNECTIONS.geojson",
 						"layer": "GOPHER_WAY_LEVEL_CONNECTIONS",
-						"sourceName": "UMN ArcGIS GOPHER_WAY_LEVEL_CONNECTIONS",
-						"title": "GOPHER_WAY_LEVEL_CONNECTIONS",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GOPHER_WAY_LEVEL_CONNECTIONS/FeatureServer/0"
+						"sourceName": "UMN ArcGIS GOPHER_WAY_LEVEL_CONNECTIONS"
 					}
 				],
 				"fields": {
@@ -326,11 +322,9 @@
 			"footprints": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/EGISADMIN_BUILDING_POLYGON_HOSTED.geojson",
+						"file": "${UMN_SOURCES}/arcgis/EGISADMIN_BUILDING_POLYGON_HOSTED.geojson",
 						"layer": "EGISADMIN_BUILDING_POLYGON_HOSTED",
-						"sourceName": "UMN ArcGIS EGISADMIN_BUILDING_POLYGON_HOSTED",
-						"title": "EGISADMIN.BUILDING_POLYGON",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/EGISADMIN_BUILDING_POLYGON_HOSTED/FeatureServer/0"
+						"sourceName": "UMN ArcGIS EGISADMIN_BUILDING_POLYGON_HOSTED"
 					}
 				],
 				"fields": {
@@ -341,11 +335,9 @@
 			"closures": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_WEBMAP_CLOSURES.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_WEBMAP_CLOSURES.geojson",
 						"layer": "GW_WEBMAP_CLOSURES",
-						"sourceName": "UMN ArcGIS GW_WEBMAP_CLOSURES",
-						"title": "Temporary closure sketches in the \"Gopher Way Non-Schematic\" web map",
-						"url": "https://www.arcgis.com/sharing/rest/content/items/7171709069ad4738af674591b0a89136"
+						"sourceName": "UMN ArcGIS GW_WEBMAP_CLOSURES"
 					}
 				],
 				"fields": {
@@ -362,11 +354,9 @@
 			"infoLabels": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_INFO_LABELS.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_INFO_LABELS.geojson",
 						"layer": "GW_INFO_LABELS",
-						"sourceName": "UMN ArcGIS GW_INFO_LABELS",
-						"title": "GW_INFO_LABELS",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_INFO_LABELS/FeatureServer/0"
+						"sourceName": "UMN ArcGIS GW_INFO_LABELS"
 					}
 				],
 				"fields": {
@@ -376,11 +366,9 @@
 			"wayfinding": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/GW_QR_CODE_LOCS.geojson",
+						"file": "${UMN_SOURCES}/arcgis/GW_QR_CODE_LOCS.geojson",
 						"layer": "GW_QR_CODE_LOCS",
-						"sourceName": "UMN ArcGIS GW_QR_CODE_LOCS",
-						"title": "GW_QR_CODE_LOCS",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/GW_QR_CODE_LOCS/FeatureServer/0"
+						"sourceName": "UMN ArcGIS GW_QR_CODE_LOCS"
 					}
 				],
 				"fields": {
@@ -391,11 +379,9 @@
 			"structures": {
 				"inputs": [
 					{
-						"file": "${UMN_ARCGIS}/Accessibility_Map_Connections.geojson",
+						"file": "${UMN_SOURCES}/arcgis/Accessibility_Map_Connections.geojson",
 						"layer": "Accessibility_Map_Connections",
-						"sourceName": "UMN ArcGIS Accessibility_Map_Connections",
-						"title": "Accessibility_Map_Connections",
-						"url": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services/Accessibility_Map_Connections/FeatureServer/0"
+						"sourceName": "UMN ArcGIS Accessibility_Map_Connections"
 					}
 				],
 				"fields": {
@@ -419,7 +405,7 @@
 		},
 		"outdoor": {
 			"source": "osm-snapshot",
-			"file": "${UMN_ARCGIS}/../osm/ways.json"
+			"file": "${UMN_SOURCES}/osm/ways.json"
 		},
 		"manifest": {
 			"sourceName": "University of Minnesota ArcGIS Online (Gopher Way and accessibility map layers)",
@@ -428,6 +414,128 @@
 				"Minneapolis campus, West Bank (site 01)",
 				"St. Paul campus (site 02)"
 			]
+		}
+	},
+	"fetch": {
+		"arcgis": {
+			"baseUrl": "https://services1.arcgis.com/NEfPUcqTuMvqwoCp/arcgis/rest/services",
+			"index": {
+				"webMap": "https://www.arcgis.com/home/item.html?id=7171709069ad4738af674591b0a89136",
+				"experience": "https://experience.arcgis.com/experience/058494ed354142bb895e9639db34338b/"
+			},
+			"layers": [
+				{
+					"name": "GW_FP_GROSS_AREA",
+					"service": "GW_FP_GROSS_AREA",
+					"layer": 8,
+					"outFields": "OBJECTID,SITE_BUILDING_FLOOR,SITE_BUILDING,SITE,BUILDING,FLOOR,VERTICAL_ORDER,BLDG_NAME_LABEL"
+				},
+				{
+					"name": "GW_CIRCULATION_AREAS",
+					"service": "GW_CIRCULATION_AREAS",
+					"layer": 7,
+					"outFields": "OBJECTID,SITE_BUILDING_FLOOR_ROOM,SITE_BUILDING_FLOOR,SITE_BUILDING,SITE,BUILDING,FLOOR,ROOM,USE_CODE"
+				},
+				{
+					"name": "GW_ROUTE",
+					"service": "GW_ROUTE",
+					"layer": 4
+				},
+				{
+					"name": "GW_PORTION_DIFFERENT_LEVEL",
+					"service": "GW_PORTION_DIFFERENT_LEVEL",
+					"layer": 3
+				},
+				{
+					"name": "GW_ELEVATORS",
+					"service": "GW_ELEVATORS",
+					"layer": 2
+				},
+				{
+					"name": "GW_FLOOR_NAME_CHANGE",
+					"service": "GW_FLOOR_NAME_CHANGE",
+					"layer": 1
+				},
+				{
+					"name": "GW_NON_ADA_ACCESSIBLE",
+					"service": "GW_NON_ADA_ACCESSIBLE",
+					"layer": 0
+				},
+				{
+					"name": "GW_QR_CODE_LOCS",
+					"service": "GW_QR_CODE_LOCS",
+					"layer": 0
+				},
+				{
+					"name": "GW_INFO_LABELS",
+					"service": "GW_INFO_LABELS",
+					"layer": 0
+				},
+				{
+					"name": "GW_FP_LINES_STAIRS",
+					"service": "GW_FP_LINES_STAIRS",
+					"layer": 6,
+					"where": "SRC_AUTOCAD_LAYER = 'A-FLOR-STRS'",
+					"outFields": "OBJECTID,SITE_BUILDING_FLOOR,SRC_AUTOCAD_LAYER"
+				},
+				{
+					"name": "GOPHER_WAY_LEVEL_CONNECTIONS",
+					"service": "GOPHER_WAY_LEVEL_CONNECTIONS",
+					"layer": 0
+				},
+				{
+					"name": "GOPHER_WAY_LEVEL_LINES",
+					"service": "GOPHER_WAY_LEVEL_LINES",
+					"layer": 0
+				},
+				{
+					"name": "Accessible_Exterior_Entrances",
+					"service": "Accessible_Exterior_Entrances",
+					"layer": 0,
+					"where": "Site IN ('01','02')"
+				},
+				{
+					"name": "Accessiblity_Map_Elevators",
+					"service": "Accessiblity_Map_Elevators",
+					"layer": 0,
+					"where": "Site IN ('01','02')"
+				},
+				{
+					"name": "Accessibility_Map_Connections",
+					"service": "Accessibility_Map_Connections",
+					"layer": 0
+				},
+				{
+					"name": "Accessibility_Map_Slopes",
+					"service": "Accessibility_Map_Slopes",
+					"layer": 0
+				},
+				{
+					"name": "EGISADMIN_BUILDING_POLYGON_HOSTED",
+					"service": "EGISADMIN_BUILDING_POLYGON_HOSTED",
+					"layer": 0,
+					"where": "SITE_BUILDING LIKE '01-%' OR SITE_BUILDING LIKE '02-%'",
+					"outFields": "OBJECTID,SITE_BUILDING,BLDG_NAME_LABEL,BLDG_TYPE"
+				}
+			]
+		},
+		"webMapSketches": [
+			{
+				"name": "GW_WEBMAP_CLOSURES",
+				"item": "7171709069ad4738af674591b0a89136",
+				"titleMatches": "closure",
+				"title": "Temporary closure sketches in the \"Gopher Way Non-Schematic\" web map"
+			}
+		],
+		"overpass": {
+			"area": {
+				"bbox": [
+					44.958,
+					-93.262,
+					44.996,
+					-93.16
+				]
+			}
 		}
 	}
 }

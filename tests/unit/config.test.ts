@@ -111,9 +111,12 @@ describe('resolveConfig', () => {
 	});
 
 	it('merges a preset under the config', async () => {
-		const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_ARCGIS: '/arcgis' }, network: { name: 'Gopher Way' } }, dir);
-		assert.equal(loaded.config.inputs.routes![0]!.file, resolve('/arcgis/GW_ROUTE.geojson'));
-		assert.deepEqual(loaded.layers, ['routes', 'differentLevel']);
+		const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_SOURCES: '/sources' }, network: { name: 'Gopher Way' } }, dir);
+		assert.equal(loaded.config.inputs.routes![0]!.file, resolve('/sources/arcgis/GW_ROUTE.geojson'));
+		assert.equal(loaded.config.inputs.buildings![0]!.file, resolve('/sources/arcgis/GW_FP_GROSS_AREA.geojson'));
+		assert.deepEqual(loaded.layers, ['buildings', 'hallways', 'routes', 'differentLevel']);
+		assert.equal(loaded.config.fetch?.arcgis?.layers.length, 17);
+		assert.equal(loaded.config.fetch?.webMapSketches?.length, 1);
 		assert.deepEqual(loaded.fields.routes.featureId, { field: 'OBJECTID' });
 	});
 

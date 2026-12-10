@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
-import { buildRouteGraph, parseRouteData, planHybridRoute, validatePlannedRoute, type RouteGraph } from 'umn-campus-map/routing';
+import { buildRouteGraph, parseRouteData, planHybridRoute, validatePlannedRoute, type RouteGraph } from 'umn-campus-map/routing/core';
 import { resolveConfig } from '../../src/config/load.ts';
 import { buildDisplayData } from '../../src/display/build.ts';
 import { BoundsBuilder, expandBounds } from '../../src/geo/basic.ts';
@@ -46,7 +46,7 @@ describe('UMN routing data', { skip }, () => {
 
 	before(async () => {
 		dir = await mkdtemp(join(tmpdir(), 'cmb-umn-routing-'));
-		const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_ARCGIS: arcgis } }, dir);
+		const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_SOURCES: join(repo!, 'data', 'sources') } }, dir);
 		const display = await buildDisplayData(loaded);
 		result = await buildRoutingData(loaded, display);
 		await writeDisplayData(join(dir, 'display'), display.collections);

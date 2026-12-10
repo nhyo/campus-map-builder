@@ -1,5 +1,6 @@
 import type { ExpressionInput } from '../mapping/expression.ts';
 import type { RoutingConfig } from '../routing/settings.ts';
+import type { FetchConfig } from '../fetch/run.ts';
 
 /** The four display layers, keyed as umn-campus-map's `GopherWaySources`. */
 export const LAYERS = ['buildings', 'hallways', 'routes', 'differentLevel'] as const;
@@ -81,6 +82,8 @@ export interface BuilderConfig {
 		fixAxisOrder?: boolean;
 	};
 	routing?: RoutingConfig;
+	/** Sources the `fetch` command downloads. */
+	fetch?: FetchConfig;
 	site?: SiteSettings;
 	output?: { dir?: string };
 }

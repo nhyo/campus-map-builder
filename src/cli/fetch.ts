@@ -1,0 +1,58 @@
+import { relative, resolve } from 'node:path';
+import { loadConfig } from '../config/load.ts';
+import { overpassQuery } from '../fetch/overpass.ts';
+import { runFetch, sourceNames } from '../fetch/run.ts';
+import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
+
+/**
+ * Downloads the sources of the config's `fetch` section into one folder (raw snapshots
+ * and index.json). Network access happens only here, never in `build`.
+ */
+export async function runFetchCommand(options: CommonOptions, extra: { out?: string; only?: string; dryRun?: boolean }): Promise<number> {
+	const L = options.lang;
+	const loaded = await loadConfig(options.config, { vars: options.vars });
+	const config = loaded.config.fetch;
+	if (!config) throw new UsageError(t(L, '配置里没有 fetch 一节（要抓取的数据源）。', 'The config has no fetch section (sources to download).'));
+	const outDir = resolve(loaded.baseDir, extra.out ?? 'sources');
+	const only = extra.only?.split(',').map((s) => s.trim()).filter(Boolean);
+	const names = sourceNames(config);
+	const rel = (p: string) => relative(process.cwd(), p) || '.';
+
+	if (extra.dryRun) {
+		print(t(L, `将抓取到 ${rel(outDir)}：`, `Would download into ${rel(outDir)}:`));
+		for (const layer of config.arcgis?.layers ?? []) {
+			if (only?.length && !only.includes(layer.name)) continue;
+			print(`  ${layer.name}  ${config.arcgis!.baseUrl}/${layer.service}/FeatureServer/${layer.layer}  where ${layer.where ?? '1=1'}  fields ${layer.outFields ?? '*'}`);
+		}
+		for (const sketch of config.webMapSketches ?? []) {
+			if (only?.length && !only.includes(sketch.name)) continue;
+			print(`  ${sketch.name}  web map ${sketch.item}  /${sketch.titleMatches}/i`);
+		}
+		if (config.overpass && (!only?.length || only.includes(config.overpass.name ?? 'osm'))) {
+			print(`  ${config.overpass.name ?? 'osm'}  ${config.overpass.endpoint ?? 'overpass-api.de'}`);
+			print(overpassQuery(config.overpass).replace(/^/gm, '    '));
+		}
+		return EXIT.ok;
+	}
+
+	print(t(L, `抓取 ${only?.length ? only.join(', ') : `全部 ${names.length} 个数据源`} → ${rel(outDir)}`, `Fetching ${only?.length ? only.join(', ') : `all ${names.length} sources`} → ${rel(outDir)}`));
+	const result = await runFetch(config, outDir, {
+		only,
+		progress: {
+			start: (name) => process.stdout.write(`  ${name} … `),
+			done: (_name, count) => print(t(L, `${count} 个要素`, `${count} features`)),
+			retry: (name, info) => print(t(L, `\n    ${name}：${info.reason}；${info.waitMs / 1000} 秒后第 ${info.attempt} 次重试`, `\n    ${name}: ${info.reason}; retry ${info.attempt} in ${info.waitMs / 1000} s`))
+		}
+	});
+	for (const failure of result.failed) print(t(L, `失败\n    ${failure.error}`, `failed\n    ${failure.error}`));
+	if (result.indexPath) print(t(L, `索引：${rel(result.indexPath)}`, `Index: ${rel(result.indexPath)}`));
+	if (config.overpass) print(t(L, 'OpenStreetMap 数据 © OpenStreetMap 贡献者，ODbL。', 'OpenStreetMap data © OpenStreetMap contributors, ODbL.'));
+	print(
+		t(
+			L,
+			`完成：${result.fetched.length} 个成功，${result.failed.length} 个失败。抓下来的数据有各自的使用条款，不要提交进代码仓库。`,
+			`Done: ${result.fetched.length} fetched, ${result.failed.length} failed. The data has its own terms of use; do not commit it to a code repository.`
+		)
+	);
+	return result.failed.length ? EXIT.dataErrors : EXIT.ok;
+}

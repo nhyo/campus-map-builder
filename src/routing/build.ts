@@ -4,7 +4,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import type { Feature } from 'geojson';
-import { DATA_FORMAT_VERSION, convertRouteDataFiles } from 'umn-campus-map/routing';
+import { DATA_FORMAT_VERSION, convertRouteDataFiles } from 'umn-campus-map/routing/core';
 import type { LoadedConfig } from '../config/load.ts';
 import type { Bounds } from '../config/types.ts';
 import { BoundsBuilder } from '../geo/basic.ts';
@@ -30,6 +30,7 @@ import {
 import { connectOutdoor, joinGaps, loadOutdoor } from './outdoor.ts';
 import { PROJECT_RULES, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
 import { readSources, type SourceLayerInfo } from './sources.ts';
+import { indexEntry, indexRetrievedAt } from '../fetch/source-index.ts';
 
 export const ROUTING_FILES = {
 	nodes: 'nodes.geojson',
@@ -70,7 +71,8 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 	const layerInfo = (layer: 'routes' | 'differentLevel') => {
 		const input = loaded.config.inputs[layer]?.[0];
 		const name = input?.layer ?? (input ? basename(input.file, extname(input.file)) : layer);
-		return { layer: name, sourceName: input?.sourceName ?? name, url: input?.url };
+		const entry = input ? indexEntry(input.file, name) : undefined;
+		return { layer: name, sourceName: input?.sourceName ?? name, url: input?.url ?? entry?.url, updatedAt: entry?.updatedAt };
 	};
 	const segmentFields = routing.segmentFields;
 	const segments = segmentsFrom(
@@ -146,13 +148,15 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 	};
 
 	const manifestSettings = routing.config.manifest ?? {};
-	const sourceDates = layers.map((l) => l.dataLastEditDate).filter((d): d is string => Boolean(d)).sort();
+	const listed = sourcesList(loaded, layers);
+	const sourceDates = listed.map((l) => l.dataLastEditDate as string | undefined).filter((d): d is string => Boolean(d)).sort();
+	const firstFile = loaded.config.inputs.routes?.[0]?.file ?? loaded.config.inputs.differentLevel?.[0]?.file;
 	const outdoorMeta = outdoor?.meta;
 	const manifest: Rec = {
 		version: DATA_FORMAT_VERSION,
 		network: { name: loaded.config.network.name },
 		generatedAt: convertedAt,
-		sourceRetrievedAt: outdoorMeta?.retrievedAt,
+		sourceRetrievedAt: (firstFile && indexRetrievedAt(firstFile)) ?? outdoorMeta?.retrievedAt,
 		sourceUpdatedAt: sourceDates.at(-1),
 		sourceName: manifestSettings.sourceName ?? `${loaded.config.network.name} source data`,
 		coverage: manifestSettings.coverage ?? [],
@@ -182,7 +186,7 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 				: undefined,
 		thresholdsMeters: settings.thresholds,
 		estimates: { ...settings.estimates, note: 'project defaults, not official figures' },
-		sources: sourcesList(loaded, layers),
+		sources: listed.map(({ order: _order, ...entry }) => entry),
 		counts,
 		needsManualReview: net.reviewItems
 	};
@@ -210,18 +214,34 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 	return { files, issues, settings, counts: (files.manifest as Rec).counts, extent: box.toBounds() };
 }
 
-/** `manifest.sources`: the network lines and every routing source layer. */
+/**
+ * `manifest.sources`: the network lines and every routing source layer, each once, in the
+ * order of their index.json when there is one (the order they were fetched in).
+ */
 function sourcesList(loaded: LoadedConfig, layers: SourceLayerInfo[]): Rec[] {
-	const out: Rec[] = [];
+	const out = new Map<string, Rec>();
+	const add = (layer: string, file: string, extra: { title?: string; url?: string; where?: string; featureCount?: number; dataLastEditDate?: string }) => {
+		if (out.has(layer)) return;
+		const entry = indexEntry(file, layer);
+		out.set(
+			layer,
+			stripUndefined({
+				layer,
+				title: extra.title ?? entry?.title,
+				url: extra.url ?? entry?.url,
+				where: extra.where ?? entry?.where,
+				featureCount: extra.featureCount ?? entry?.featureCount,
+				dataLastEditDate: extra.dataLastEditDate ?? entry?.updatedAt,
+				retrievedAt: indexRetrievedAt(file),
+				order: entry?.order ?? 1e9 + out.size
+			})
+		);
+	};
 	for (const layer of ['routes', 'differentLevel'] as const) {
-		for (const input of loaded.config.inputs[layer] ?? []) {
-			out.push(stripUndefined({ layer: input.layer ?? basename(input.file, extname(input.file)), title: input.title, url: input.url }));
-		}
+		for (const input of loaded.config.inputs[layer] ?? []) add(input.layer ?? basename(input.file, extname(input.file)), input.file, { title: input.title, url: input.url });
 	}
-	for (const info of layers) {
-		out.push(stripUndefined({ layer: info.layer, title: info.title, url: info.url, featureCount: info.featureCount, dataLastEditDate: info.dataLastEditDate }));
-	}
-	return out;
+	for (const info of layers) add(info.layer, info.file, info);
+	return [...out.values()].sort((a, b) => a.order - b.order);
 }
 
 /** Writes the files: compact JSON with a newline, manifest indented with tabs. */

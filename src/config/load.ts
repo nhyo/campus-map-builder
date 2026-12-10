@@ -39,6 +39,9 @@ export interface LoadedSource {
 	inputs: RoutingInputSpec[];
 	fields: Record<string, Expression | null>;
 	objectId: Expression;
+	noteName?: string;
+	idPrefix?: string;
+	note?: string;
 }
 
 export interface LoadedRouting {
@@ -184,7 +187,7 @@ function routingSection(config: BuilderConfig, problems: string[]): LoadedRoutin
 			if (!fields[required] && ok) problems.push(`routing.sources.${kind}: no mapping for ${required} (set routing.sources.${kind}.fields.${required})`);
 		}
 		const objectId = spec.objectId === undefined ? DEFAULT_OBJECT_ID : checked(spec.objectId, `routing.sources.${kind}.objectId`, problems);
-		sources[kind] = { inputs: spec.inputs, fields, objectId: objectId ?? DEFAULT_OBJECT_ID };
+		sources[kind] = { inputs: spec.inputs, fields, objectId: objectId ?? DEFAULT_OBJECT_ID, noteName: spec.noteName, idPrefix: spec.idPrefix, note: spec.note };
 	}
 	const segmentFields: Record<string, Expression | null> = {};
 	for (const [name, input] of Object.entries(routing.segments?.fields ?? {})) {

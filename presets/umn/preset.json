@@ -180,7 +180,8 @@
 					"device": "Type_",
 					"site": "Site",
 					"updatedAt": "EditDate"
-				}
+				},
+				"noteName": "accessibility map"
 			},
 			"floorNameChanges": {
 				"inputs": [
@@ -317,7 +318,9 @@
 						"suffix": ")",
 						"default": "Gopher Way level connection (?)"
 					}
-				}
+				},
+				"idPrefix": "levelConnection",
+				"note": "from the schematic Gopher Way level layer, which the current official map does not show; GW_LEVEL is a level label, not a SITE_BUILDING_FLOOR floor code"
 			},
 			"footprints": {
 				"inputs": [
@@ -329,7 +332,8 @@
 				],
 				"fields": {
 					"buildingId": "SITE_BUILDING",
-					"buildingName": "BLDG_NAME_LABEL"
+					"buildingName": "BLDG_NAME_LABEL",
+					"buildingType": "BLDG_TYPE"
 				}
 			},
 			"closures": {
@@ -349,7 +353,8 @@
 						"label",
 						"title"
 					]
-				}
+				},
+				"noteName": "the official web map"
 			},
 			"infoLabels": {
 				"inputs": [
@@ -385,7 +390,8 @@
 					}
 				],
 				"fields": {
-					"type": {
+					"type": "Connection_Type",
+					"structure": {
 						"field": "Connection_Type",
 						"map": {
 							"Accessible Pedestrian Tunnel": "tunnel",
@@ -402,6 +408,12 @@
 				"updatedAt": "LAST_EDITED_DATE",
 				"siteBuildingFloor": "SITE_BUILDING_FLOOR"
 			}
+		},
+		"environmentByBuildingType": {
+			"Parking Structure": "unknown"
+		},
+		"projection": {
+			"referenceLatitude": 44.977
 		},
 		"outdoor": {
 			"source": "osm-snapshot",

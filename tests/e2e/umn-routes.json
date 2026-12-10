@@ -1,0 +1,11 @@
+[
+	{ "name": "Keller Hall 04 → 02", "origin": { "buildingId": "01-165", "floor": "04" }, "destination": { "buildingId": "01-165", "floor": "02" } },
+	{ "name": "The Barn → Centennial Hall", "origin": { "buildingId": "01-050" }, "destination": { "buildingId": "01-068" } },
+	{ "name": "Coffey Hall (St. Paul) → Keller Hall, default", "origin": { "buildingId": "02-322" }, "destination": { "buildingId": "01-165" } },
+	{ "name": "Coffey Hall (St. Paul) → Keller Hall, full outdoor allowed", "origin": { "buildingId": "02-322" }, "destination": { "buildingId": "01-165" }, "allowFullExternalFallback": true },
+	{ "name": "Borlaug Hall (St. Paul) → Coffman Union, full outdoor allowed", "origin": { "buildingId": "02-429" }, "destination": { "buildingId": "01-064" }, "allowFullExternalFallback": true },
+	{ "name": "Keller Hall 04 → Walter Library, step-free", "origin": { "buildingId": "01-165", "floor": "04" }, "destination": { "buildingId": "01-042" }, "preferences": { "requireAccessible": true } },
+	{ "name": "Keller Hall 04 → Walter Library, step-free, known accessible only", "origin": { "buildingId": "01-165", "floor": "04" }, "destination": { "buildingId": "01-042" }, "preferences": { "requireAccessible": true, "allowUnknownAccessibility": false } },
+	{ "name": "Coffman Union → Mayo Bldg, step-free", "origin": { "buildingId": "01-064" }, "destination": { "buildingId": "01-074" }, "preferences": { "requireAccessible": true } },
+	{ "name": "Coffman Union → Mayo Bldg, avoid stairs and floor changes", "origin": { "buildingId": "01-064" }, "destination": { "buildingId": "01-074" }, "preferences": { "avoidStairs": true, "avoidFloorChanges": true } }
+]

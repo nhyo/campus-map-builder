@@ -9,7 +9,17 @@ export type Line = Coord[];
 
 /** Metres per degree of latitude (same value as umn-campus-map's build script). */
 export const M_PER_DEG_LAT = 111_195;
-export const mPerDegLng = (lat: number): number => M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180);
+
+/**
+ * Latitude for converting longitude degrees to metres. null (default): the local latitude
+ * of the points involved, right anywhere. A fixed value reproduces a build script that
+ * used one latitude for its whole campus (umn-campus-map: 44.977).
+ */
+let referenceLatitude: number | null = null;
+export function setReferenceLatitude(lat: number | null): void {
+	referenceLatitude = lat;
+}
+export const mPerDegLng = (lat: number): number => M_PER_DEG_LAT * Math.cos(((referenceLatitude ?? lat) * Math.PI) / 180);
 
 export { haversine };
 

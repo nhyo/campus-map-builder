@@ -435,7 +435,7 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 				estimatedSeconds: round(d / e.walkingMetersPerSecond + floorChange, 1),
 				entranceLevel: index === 0,
 				needsManualReview: rules.entranceAllFloors ? undefined : true,
-				source: candidate.synthetic ? PROJECT_RULES.syntheticEntrances : 'derived: entrance to the network (project rule)',
+				source: candidate.synthetic ? PROJECT_RULES.syntheticEntrances : `derived: entrance to ${net.networkName} (project rule)`,
 				sourceLayer: 'derived',
 				sourceObjectId: `${candidate.provenance.sourceObjectId}|${node.id}`
 			});

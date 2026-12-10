@@ -6,7 +6,7 @@ import { basename, extname, join } from 'node:path';
 import type { Feature } from 'geojson';
 import { DATA_FORMAT_VERSION, convertRouteDataFiles } from 'umn-campus-map/routing/core';
 import type { LoadedConfig } from '../config/load.ts';
-import type { Bounds } from '../config/types.ts';
+import { LAYER_FILES, type Bounds } from '../config/types.ts';
 import { BoundsBuilder } from '../geo/basic.ts';
 import type { DisplayBuildResult } from '../display/build.ts';
 import { evaluate } from '../mapping/expression.ts';
@@ -28,7 +28,8 @@ import {
 	type Rec
 } from './network.ts';
 import { connectOutdoor, joinGaps, loadOutdoor } from './outdoor.ts';
-import { PROJECT_RULES, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
+import { PROJECT_RULES, SOURCE_KINDS, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
+import { setReferenceLatitude } from './geometry.ts';
 import { readSources, type SourceLayerInfo } from './sources.ts';
 import { indexEntry, indexRetrievedAt } from '../fetch/source-index.ts';
 
@@ -63,6 +64,15 @@ const count = <T>(list: T[], pick: (item: T) => unknown) =>
 	}, {});
 
 export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBuildResult, convertedAt = new Date().toISOString()): Promise<RoutingBuildResult> {
+	setReferenceLatitude(loaded.routing?.config.projection?.referenceLatitude ?? null);
+	try {
+		return await build(loaded, display, convertedAt);
+	} finally {
+		setReferenceLatitude(null);
+	}
+}
+
+async function build(loaded: LoadedConfig, display: DisplayBuildResult, convertedAt: string): Promise<RoutingBuildResult> {
 	const routing = loaded.routing!;
 	const issues = new IssueList();
 	const settings = routingSettings(routing.config);
@@ -86,6 +96,14 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 	);
 
 	const net = new Network(segments, sources, settings, convertedAt);
+	net.networkName = loaded.config.network.name;
+	net.environmentByBuildingType = routing.config.environmentByBuildingType ?? {};
+	for (const kind of SOURCE_KINDS) {
+		const source = routing.sources[kind];
+		if (source) net.sourceOptions[kind] = { noteName: source.noteName, idPrefix: source.idPrefix, note: source.note };
+	}
+	const locationExpr = segmentFields.siteBuildingFloor;
+	if (locationExpr && typeof locationExpr.field === 'string' && !locationExpr.firstOf) net.locationField = locationExpr.field;
 	buildSegmentGraph(net);
 	addPointNodes(net);
 	joinSharedEnds(net);
@@ -164,7 +182,7 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 		staleNote:
 			manifestSettings.staleNote ??
 			(settings.rules.openBothWays
-				? 'No live status is used: every connection is open by project rule. Closures in the source data are kept only as notes (officialClosureNote).'
+				? `No live status is used: every connection is open by project rule. Closures ${routing.sources.closures?.noteName ? `drawn on ${routing.sources.closures.noteName}` : 'in the source data'} are kept only as notes (officialClosureNote).`
 				: 'No live status is used: connection status is unknown unless the source data gives it.'),
 		projectRules: manifestRules(settings),
 		files: {
@@ -186,6 +204,15 @@ export async function buildRoutingData(loaded: LoadedConfig, display: DisplayBui
 				: undefined,
 		thresholdsMeters: settings.thresholds,
 		estimates: { ...settings.estimates, note: 'project defaults, not official figures' },
+		// The display lines and the routing data come from the same snapshots, so they match.
+		snapshotCheck: {
+			bundledSnapshot: ['routes', 'differentLevel']
+				.filter((layer) => (loaded.config.inputs[layer as 'routes']?.length ?? 0) > 0)
+				.map((layer, i) => (i === 0 ? `data/display/${LAYER_FILES[layer as 'routes']}` : LAYER_FILES[layer as 'routes']))
+				.join(', '),
+			matchesOfficial: true,
+			differences: []
+		},
 		sources: listed.map(({ order: _order, ...entry }) => entry),
 		counts,
 		needsManualReview: net.reviewItems

@@ -79,15 +79,15 @@ export const SOURCE_FIELDS = {
 	/** Other points where people join the network (listed as access points). */
 	routeConnections: { required: [], optional: ['name', 'level', 'updatedAt'] },
 	/** Building outlines (one per building, any floor). */
-	footprints: { required: ['buildingId'], optional: ['buildingName', 'updatedAt'] },
+	footprints: { required: ['buildingId'], optional: ['buildingName', 'buildingType', 'updatedAt'] },
 	/** Areas marked as closed; kept as notes when openBothWays is on. */
 	closures: { required: [], optional: ['label', 'text'] },
 	/** Notes shown at nearby elevators and floor transitions. */
 	infoLabels: { required: ['text'], optional: [] },
 	/** Wayfinding signs. */
 	wayfinding: { required: [], optional: ['name', 'description', 'updatedAt'] },
-	/** Lines saying what a part of the network is: tunnel, skyway or ramp. */
-	structures: { required: ['type'], optional: [] }
+	/** Lines saying what a part of the network is: `type` as the data says it, `structure` tunnel, skyway or ramp. */
+	structures: { required: ['type'], optional: ['structure'] }
 } as const;
 export type SourceKind = keyof typeof SOURCE_FIELDS;
 export const SOURCE_KINDS = Object.keys(SOURCE_FIELDS) as SourceKind[];
@@ -108,6 +108,12 @@ export interface SourceSpec {
 	fields?: Record<string, ExpressionInput>;
 	/** Id of a feature in its layer (default: OBJECTID, else the position in the file, from 1). */
 	objectId?: ExpressionInput;
+	/** How notes name this source, e.g. "the official web map" (closures), "accessibility map" (accessibleElevators). */
+	noteName?: string;
+	/** routeConnections: first part of the access point ids (default "connection"). */
+	idPrefix?: string;
+	/** routeConnections: note written on every access point of this source. */
+	note?: string;
 }
 
 export type OutdoorSpec =
@@ -119,6 +125,10 @@ export interface RoutingConfig {
 	sources?: Partial<Record<SourceKind, SourceSpec>>;
 	/** Fields read from the display line features (routes, differentLevel). */
 	segments?: { fields?: Partial<Record<'createdAt' | 'updatedAt' | 'environment' | 'siteBuildingFloor', ExpressionInput>> };
+	/** Building types (footprints.buildingType) whose segments get this environment, e.g. { "Parking Structure": "unknown" }. */
+	environmentByBuildingType?: Record<string, 'indoor' | 'outdoor' | 'mixed' | 'unknown'>;
+	/** Longitude degrees to metres: at the local latitude (default) or at one fixed latitude. */
+	projection?: { referenceLatitude?: number | null };
 	outdoor?: OutdoorSpec;
 	projectRules?: Partial<Record<ProjectRule, boolean>>;
 	/** Join disconnected parts inside one building (default true). Not written to the manifest. */

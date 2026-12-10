@@ -24,7 +24,7 @@ import {
 	type Coord,
 	type Line
 } from './geometry.ts';
-import { PROJECT_RULES, type RoutingSettings } from './settings.ts';
+import { PROJECT_RULES, type RoutingSettings, type SourceKind } from './settings.ts';
 import { isoDate, type Provenance, type SourceRecord, type Sources } from './sources.ts';
 
 /** A node or edge record (library in-memory names; undefined values are dropped on write). */
@@ -76,6 +76,13 @@ export class Network {
 	readonly sources: Sources;
 	readonly settings: RoutingSettings;
 	readonly convertedAt: string;
+	/** Name of the network, for descriptive texts. */
+	networkName = 'network';
+	/** How notes name each source (`noteName`) and the access point id prefix. */
+	sourceOptions: Partial<Record<SourceKind, { noteName?: string; idPrefix?: string; note?: string }>> = {};
+	/** Field the location code comes from (shown in environmentBasis), if known. */
+	locationField?: string;
+	environmentByBuildingType: Record<string, string> = {};
 
 	constructor(segments: Segment[], sources: Sources, settings: RoutingSettings, convertedAt: string) {
 		this.segments = segments;
@@ -170,7 +177,18 @@ export class Network {
 	}
 }
 
-const sourceLayersText = (segments: Segment[]) => [...new Set(segments.map((s) => s.sourceLayer))].join(' / ');
+/**
+ * Source names of the network lines, a shared first word or words written once:
+ * "UMN ArcGIS GW_ROUTE / GW_PORTION_DIFFERENT_LEVEL".
+ */
+function sourceLayersText(segments: Segment[]): string {
+	const names = [...new Set(segments.map((s) => s.sourceName))];
+	if (names.length < 2) return names[0] ?? '';
+	let prefix = names[0]!;
+	for (const name of names) while (!name.startsWith(prefix)) prefix = prefix.slice(0, -1);
+	prefix = prefix.slice(0, prefix.lastIndexOf(' ') + 1);
+	return prefix + names.map((name) => name.slice(prefix.length)).join(' / ');
+}
 
 // ---------------------------------------------------------------------------
 // Split points, nodes and segment edges
@@ -390,8 +408,7 @@ function attachElevators(net: Network, attachments: Map<SourceRecord, { segmentI
 				connectionConfidence: 'inferred',
 				connectionMethod: `route point within ${net.t.elevatorAttachMeters} m of an official elevator point (${round(distance, 2)} m)`,
 				transition: { type: 'elevator', viaNodeId: id },
-				...elevator.provenance,
-				sourceUpdatedAt: undefined
+				...elevator.provenance
 			});
 		}
 		net.nodes.get(id)!.attachedNodeIds = [...attached];
@@ -499,8 +516,7 @@ export function joinSharedEnds(net: Network): void {
 							connectionConfidence: 'inferred',
 							connectionMethod: `floor code changes at a shared vertex; official floor-name-change point ${round(fnc.d, 2)} m away`,
 							transition: { type: 'floor-name-change', viaNodeId: via, requiresVerticalMovement: false },
-							...fnc.record.provenance,
-							sourceUpdatedAt: undefined
+							...fnc.record.provenance
 						});
 					}
 					if (!fncUse.has(via)) fncUse.set(via, []);
@@ -736,8 +752,9 @@ function closureFor(net: Network, segment: Segment): { record: SourceRecord; fra
 
 const STRUCTURES = new Set(['tunnel', 'skyway', 'ramp']);
 
-function structureFor(net: Network, segment: Segment): { type: string | null; fraction: number; objectIds: (string | number)[] } {
+function structureFor(net: Network, segment: Segment): { type: string | null; structure: string | null; fraction: number; objectIds: (string | number)[] } {
 	const counts = new Map<string, number>();
+	const structureOf = new Map<string, string>();
 	let total = 0;
 	const ids = new Set<string | number>();
 	for (const line of segment.lines) {
@@ -748,6 +765,7 @@ function structureFor(net: Network, segment: Segment): { type: string | null; fr
 				for (const cl of linesOf(record.geometry)) {
 					if (pointToLine(point, cl).distance <= net.t.accessibleConnectionMeters) {
 						const type = String(record.fields.type);
+						if (record.fields.structure !== undefined) structureOf.set(type, String(record.fields.structure));
 						counts.set(type, (counts.get(type) ?? 0) + 1);
 						ids.add(record.objectId);
 						hit = true;
@@ -761,6 +779,7 @@ function structureFor(net: Network, segment: Segment): { type: string | null; fr
 	const [type, count] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
 	return {
 		type,
+		structure: type === null ? null : (structureOf.get(type) ?? type),
 		fraction: total ? round(count / total, 3) : 0,
 		objectIds: [...ids].sort((a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))))
 	};
@@ -769,6 +788,15 @@ function structureFor(net: Network, segment: Segment): { type: string | null; fr
 export function addSegmentAttributes(net: Network): void {
 	const { t, e, rules } = net;
 	const open = rules.openBothWays;
+	const textByLabel = new Map<string, string>();
+	for (const record of net.sources.closures) {
+		if (typeof record.fields.text === 'string' && typeof record.fields.label === 'string') textByLabel.set(record.fields.label, record.fields.text);
+	}
+	const buildingTypes = new Map<string, string>();
+	for (const record of net.sources.footprints) {
+		const type = record.fields.buildingType;
+		if (typeof type === 'string' && !buildingTypes.has(String(record.fields.buildingId))) buildingTypes.set(String(record.fields.buildingId), type);
+	}
 	for (const segment of net.segments) {
 		const near = net.sources.notAccessible.filter((record) => {
 			const p = pointOf(record.geometry);
@@ -777,7 +805,9 @@ export function addSegmentAttributes(net: Network): void {
 		const structure = structureFor(net, segment);
 		const closure = closureFor(net, segment);
 		const lengthMeters = round(segment.lines.reduce((sum, line) => sum + lineLength(line), 0), 2);
-		const environment = segment.environment ?? 'indoor';
+		const buildingType = buildingTypes.get(segment.buildingId);
+		const byType = buildingType !== undefined ? net.environmentByBuildingType[buildingType] : undefined;
+		const environment = segment.environment ?? byType ?? 'indoor';
 		const accessibilityEvidence: Rec[] = near.map((record) => ({
 			source: record.provenance.source,
 			sourceObjectId: record.objectId,
@@ -797,9 +827,10 @@ export function addSegmentAttributes(net: Network): void {
 		}
 		const closureLabel = closure?.record.fields.label as string | undefined;
 		const closed = !open && closure !== null && closure.fraction >= t.closureFullFraction;
-		const closureText = closure ? (closure.record.fields.text as string | undefined) ?? 'Marked as temporarily closed' : undefined;
+		// The same closure may be drawn in several sketches; not every one carries the text.
+		const closureText = closure ? (closure.record.fields.text as string | undefined) ?? textByLabel.get(closureLabel ?? '') ?? 'Marked as temporarily closed' : undefined;
 		const closureNote = closure
-			? `${closureText} (${closureLabel ?? 'unnamed'} closure area, ${round(closure.fraction * 100, 1)} % of the segment)${open ? '; ignored by project rule' : ''}`
+			? `${closureText} (${closureLabel ?? 'unnamed'} closure area${net.sourceOptions.closures?.noteName ? ` on ${net.sourceOptions.closures.noteName}` : ''}, ${round(closure.fraction * 100, 1)} % of the segment)${open ? '; ignored by project rule' : ''}`
 			: undefined;
 		const status = open ? 'open' : closed ? 'closed' : 'unknown';
 		net.segmentAttributes.push({
@@ -813,11 +844,13 @@ export function addSegmentAttributes(net: Network): void {
 			direction: open ? 'both' : 'unknown',
 			environment,
 			environmentBasis:
-				segment.environment === undefined
-					? 'line is drawn on a building floor plan; the network is an indoor tunnel/skyway/building network'
-					: 'from the environment field of the source data',
+				segment.environment !== undefined
+					? 'from the environment field of the source data'
+					: byType !== undefined
+						? `building is a ${buildingType!.toLowerCase()}; whether this part is enclosed is not in the data`
+						: `line is drawn on a building floor plan${net.locationField ? ` (${net.locationField})` : ''}; the ${net.networkName} is an indoor tunnel/skyway/building network`,
 			environmentConfidence: 'inferred',
-			structure: structured && STRUCTURES.has(structure.type!) ? structure.type : 'unknown',
+			structure: structured && STRUCTURES.has(structure.structure!) ? structure.structure : 'unknown',
 			lengthMeters,
 			estimatedSpeedMetersPerSecond: e.walkingMetersPerSecond,
 			estimatedSeconds: round(lengthMeters / e.walkingMetersPerSecond, 1),
@@ -946,6 +979,7 @@ export function addVerticalConnectors(net: Network): void {
 			sourceLayer: first.sourceLayer,
 			sourceObjectId: objectIds[0],
 			sourceUrl: first.sourceUrl,
+			sourceUpdatedAt: first.sourceUpdatedAt,
 			convertedAt: net.convertedAt
 		});
 	}
@@ -964,7 +998,7 @@ export function addVerticalConnectors(net: Network): void {
 			buildingId: footprint?.buildingId ?? null,
 			buildingConfidence: footprint ? 'inferred' : undefined,
 			floors: [],
-			floorsBasis: 'the source layer does not record floors',
+			floorsBasis: `the ${net.sourceOptions.accessibleElevators?.noteName ?? 'source layer'} does not record floors`,
 			nodeIds: [],
 			entryNodeIds: [],
 			networkAttached: false,
@@ -1014,8 +1048,7 @@ export function addVerticalConnectors(net: Network): void {
 			locationConfidence: 'official',
 			mapArea: record.fields.name,
 			officialNotes: node.officialNotes,
-			...record.provenance,
-			sourceUpdatedAt: undefined
+			...record.provenance
 		});
 	}
 
@@ -1071,8 +1104,7 @@ export function addVerticalConnectors(net: Network): void {
 			locationConfidence: 'approximate',
 			needsManualReview: true,
 			sourceObjectIds: records.map((r) => r.objectId),
-			...first.provenance,
-			sourceUpdatedAt: undefined
+			...first.provenance
 		});
 	}
 	net.counts.stairClustersAwayFromRoutes = dropped;
@@ -1230,7 +1262,7 @@ export function addAccessPoints(net: Network): void {
 			type: 'Feature',
 			geometry: { type: 'Point', coordinates: p },
 			properties: {
-				id: `connection:${record.layer}:${record.objectId}`,
+				id: `${net.sourceOptions.routeConnections?.idPrefix ?? 'connection'}:${record.layer}:${record.objectId}`,
 				buildingId: footprints[0]?.buildingId ?? null,
 				buildingIds: footprints.map((f) => f.buildingId),
 				buildingConfidence: footprints.length ? 'inferred' : 'unknown',
@@ -1247,7 +1279,7 @@ export function addAccessPoints(net: Network): void {
 				connectionDistanceMeters: nearest ? round(nearest.d, 2) : undefined,
 				locationConfidence: 'approximate',
 				needsManualReview: true,
-				note: 'a level label of the source layer, not a floor code',
+				note: net.sourceOptions.routeConnections?.note ?? 'a level label of the source layer, not a floor code',
 				...record.provenance
 			}
 		});

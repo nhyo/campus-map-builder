@@ -209,6 +209,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -239,6 +243,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -266,6 +274,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -290,6 +302,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -320,6 +336,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -359,6 +379,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -389,6 +413,18 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
+								},
+								"idPrefix": {
+									"type": "string",
+									"pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+								},
+								"note": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -414,11 +450,18 @@
 										},
 										"updatedAt": {
 											"$ref": "#/$defs/expression"
+										},
+										"buildingType": {
+											"$ref": "#/$defs/expression"
 										}
 									}
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -446,6 +489,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -470,6 +517,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -500,6 +551,10 @@
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						},
@@ -519,11 +574,18 @@
 									"properties": {
 										"type": {
 											"$ref": "#/$defs/expression"
+										},
+										"structure": {
+											"$ref": "#/$defs/expression"
 										}
 									}
 								},
 								"objectId": {
 									"$ref": "#/$defs/expression"
+								},
+								"noteName": {
+									"type": "string",
+									"minLength": 1
 								}
 							}
 						}
@@ -794,6 +856,31 @@
 						},
 						"staleNote": {
 							"type": "string"
+						}
+					}
+				},
+				"environmentByBuildingType": {
+					"type": "object",
+					"additionalProperties": {
+						"enum": [
+							"indoor",
+							"outdoor",
+							"mixed",
+							"unknown"
+						]
+					}
+				},
+				"projection": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"referenceLatitude": {
+							"type": [
+								"number",
+								"null"
+							],
+							"minimum": -90,
+							"maximum": 90
 						}
 					}
 				}

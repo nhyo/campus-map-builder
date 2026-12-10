@@ -4,7 +4,7 @@
 
 [![Node.js >=24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![数据格式 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/umn-campus-map)
+[![数据格式 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/campus-map-builder)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 通用的校园地图数据构建工具：抓取原始地图数据，处理和校验 GeoJSON，构建路线数据，并生成可以交给地图应用使用的数据目录和静态网站。
@@ -19,7 +19,7 @@
 地图应用或静态网站
 ```
 
-`campus-map-builder` 是数据生成工具；`umn-campus-map` 是使用该工具处理 UMN 数据后得到的一套实际应用示例。UMN preset 只是一个具体配置，不是 builder 的唯一用途。
+`campus-map-builder` 是通用的数据生成工具；[umn-campus-map](https://github.com/nhyo/umn-campus-map) 是本项目的一个实际应用示例。
 
 ## 文档
 
@@ -114,7 +114,7 @@ campus-map-builder compare <A> <B> [--routes file] [--sample n] [--seed s] [--ou
 campus-map-builder site [--config path] [--out dir] [--build]
 ```
 
-从已经完成的 build 输出生成 SvelteKit 静态网站。网站运行时从生成目录中的 `static/data/routing` 加载路线数据，并通过 `umn-campus-map/routing/core` 规划路线，不隐式使用库内置的 UMN 路线数据。
+从已经完成的 build 输出生成 SvelteKit 静态网站。网站运行时从生成目录中的 `static/data/routing` 加载路线数据，并通过路由核心规划路线，不隐式使用依赖包自带的数据。
 
 ## 构建产物和交接
 
@@ -124,7 +124,7 @@ campus-map-builder site [--config path] [--out dir] [--build]
 campus-map-builder/build@1
 ```
 
-它记录 builder、preset、`umn-campus-map` 版本、输入快照和索引、输出目录、生成文件清单、校验状态、生成时间、网络名称和数据范围。路径使用相对路径和 `/` 分隔符，因此整个 `out/` 目录可以复制或压缩后交给另一个项目：
+它记录 builder、preset、运行时依赖版本、输入快照和索引、输出目录、生成文件清单、校验状态、生成时间、网络名称和数据范围。路径使用相对路径和 `/` 分隔符，因此整个 `out/` 目录可以复制或压缩后交给另一个项目：
 
 ```powershell
 campus-map-builder validate --data path\to\copied\out
@@ -155,9 +155,9 @@ out/report.md
 
 占位楼层转换、未知无障碍状态、数据许可和明显的数据异常仍需要人工确认。`build` 和 `validate` 通过只表示结构和规则检查通过，不代表源数据没有语义问题。
 
-## UMN preset
+## UMN 应用示例
 
-UMN 配置位于 `presets/umn/preset.json`，包含 UMN 数据源、字段映射、楼层编码、路线规则和网站默认信息，但不包含 UMN 原始数据。
+`umn-campus-map` 使用本项目的 UMN preset 处理 UMN 校园地图数据。配置位于 `presets/umn/preset.json`，包含数据源、字段映射、楼层编码、路线规则和网站默认信息，但不包含原始数据。
 
 ```powershell
 npm run cli -- build `
@@ -167,18 +167,21 @@ npm run cli -- build `
 
 命令行变量可以使用本地绝对路径，但不要把本地路径写入最终生成数据、README 示例或生产脚本。`build.json` 和路线 manifest 必须保持可移植。
 
+使用对应快照运行端到端验证：
+
+```powershell
+$env:UMN_CAMPUS_MAP_REPO='path\to\umn-campus-map'
+npm run test:umn
+```
+
+该测试只读取指定仓库中的快照和库数据，不会修改该仓库。联网抓取测试需要额外设置 `CMB_LIVE_FETCH=1`，抓取的数据不应提交到 Git。
+
 ## 开发
 
 ```powershell
 npm run check
 npm test
-
-# 需要 umn-campus-map 仓库中的数据快照
-$env:UMN_CAMPUS_MAP_REPO='path\to\umn-campus-map'
-npm run test:umn
 ```
-
-UMN E2E 测试只读取指定仓库中的快照和库数据，不会修改该仓库。联网抓取测试需要额外设置 `CMB_LIVE_FETCH=1`，抓取的数据不应提交到 Git。
 
 ## 许可证
 

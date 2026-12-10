@@ -4,7 +4,7 @@
 
 [![Node.js >=24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Data format 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/umn-campus-map)
+[![Data format 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/campus-map-builder)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A general-purpose campus map data builder: fetch raw map data, transform and validate GeoJSON, build routing data, and generate a data directory and static site for a map application.
@@ -19,7 +19,7 @@ Display data + routing data
 Map application or static site
 ```
 
-`campus-map-builder` is the data-generation tool. `umn-campus-map` is one concrete UMN implementation produced by processing UMN data with this builder. The UMN preset is one configuration, not the builder's only target.
+`campus-map-builder` is a general-purpose data-generation tool. [umn-campus-map](https://github.com/nhyo/umn-campus-map) is one concrete application of this project.
 
 ## Documentation
 
@@ -114,7 +114,7 @@ Compares display features, routing files, manifests, validation results, and pla
 campus-map-builder site [--config path] [--out dir] [--build]
 ```
 
-Generates a SvelteKit static site from completed build output. At runtime the site loads routing data from `static/data/routing` and plans routes through `umn-campus-map/routing/core`; it does not implicitly use the library's bundled UMN routing data.
+Generates a SvelteKit static site from completed build output. At runtime the site loads routing data from `static/data/routing` and plans routes through the routing core; it does not implicitly use data bundled by a dependency.
 
 ## Build output and handoff
 
@@ -124,7 +124,7 @@ A successful build writes `out/build.json` with the format:
 campus-map-builder/build@1
 ```
 
-It records the builder, preset, `umn-campus-map` version, input snapshots and indexes, output directories, generated files, validation status, generation time, network name, and bounds. Paths use relative paths and `/` separators, so the whole `out/` directory can be copied or archived for another project:
+It records the builder, preset, runtime dependency version, input snapshots and indexes, output directories, generated files, validation status, generation time, network name, and bounds. Paths use relative paths and `/` separators, so the whole `out/` directory can be copied or archived for another project:
 
 ```powershell
 campus-map-builder validate --data path\to\copied\out
@@ -155,9 +155,9 @@ When a source changes:
 
 Placeholder floor transitions, unknown accessibility states, source licenses, and obvious data anomalies still require human review. Passing `build` and `validate` means structural and rule checks passed; it does not guarantee that the source data has no semantic problems.
 
-## UMN preset
+## UMN application example
 
-The UMN configuration is in `presets/umn/preset.json`. It contains UMN sources, field mappings, floor codes, routing rules, and site defaults, but no raw UMN data.
+`umn-campus-map` uses this project's UMN preset to process campus map data. The configuration is in `presets/umn/preset.json`; it contains source definitions, field mappings, floor codes, routing rules, and site defaults, but no raw data.
 
 ```powershell
 npm run cli -- build `
@@ -167,18 +167,21 @@ npm run cli -- build `
 
 Command-line variables may use local absolute paths, but local paths must not be written into generated data, README examples, or production scripts. `build.json` and routing manifests must remain portable.
 
+Run the end-to-end verification with the corresponding snapshots:
+
+```powershell
+$env:UMN_CAMPUS_MAP_REPO='path\to\umn-campus-map'
+npm run test:umn
+```
+
+This test only reads snapshots and library data from the specified checkout; it does not modify that checkout. Live-fetch tests require `CMB_LIVE_FETCH=1`, and fetched data should not be committed to Git.
+
 ## Development
 
 ```powershell
 npm run check
 npm test
-
-# Requires snapshots from an umn-campus-map checkout
-$env:UMN_CAMPUS_MAP_REPO='path\to\umn-campus-map'
-npm run test:umn
 ```
-
-UMN E2E tests only read snapshots and library data from the specified checkout. They do not modify it. Live-fetch tests require `CMB_LIVE_FETCH=1`, and fetched data should not be committed to Git.
 
 ## License
 

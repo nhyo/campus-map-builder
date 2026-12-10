@@ -49,7 +49,7 @@ const cases: [unknown, unknown][] = [
 ];
 
 describe('UMN preset: building and floor rules', async () => {
-	const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_ARCGIS: tmpdir() } }, tmpdir());
+	const loaded = await resolveConfig({ preset: 'umn', vars: { UMN_SOURCES: tmpdir() } }, tmpdir());
 	const { buildingId, floor, buildingName } = loaded.fields.routes;
 	for (const [code, label] of cases) {
 		it(`${JSON.stringify(code)} / ${JSON.stringify(label)}`, () => {

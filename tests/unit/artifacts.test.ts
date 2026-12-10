@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { listArtifactFiles, portablePath, portableSiblingIndex } from '../../src/cli/artifacts.ts';
+import { listArtifactFiles, logicalPath, portablePath, portableSiblingIndex } from '../../src/cli/artifacts.ts';
 import { runBuild } from '../../src/cli/build.ts';
 import { runValidate } from '../../src/cli/validate.ts';
 
@@ -37,6 +37,8 @@ describe('portable build artifacts', () => {
 		await writeFile(join(dir, 'raw', 'index.json'), '{}');
 		assert.equal(portablePath(dir, join(dir, 'raw', 'routes.geojson')), 'raw/routes.geojson');
 		assert.equal(portablePath(dir, join(tmpdir(), 'outside.json')), null);
+		assert.equal(logicalPath(dir, join(tmpdir(), 'data', 'sources', 'arcgis', 'routes.geojson')), 'sources/arcgis/routes.geojson');
+		assert.equal(logicalPath(dir, join(tmpdir(), 'outside.json')), 'external/outside.json');
 		assert.equal(portableSiblingIndex(dir, join(dir, 'raw', 'routes.geojson')), 'raw/index.json');
 		assert.deepEqual(await listArtifactFiles(join(dir, 'raw')), ['index.json', 'routes.geojson']);
 	});

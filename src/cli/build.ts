@@ -11,7 +11,7 @@ import type { ReportSection } from '../report/write.ts';
 import { renderJson, writeReport } from '../report/write.ts';
 import { buildRoutingData, writeRoutingData } from '../routing/build.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
-import { BUILD_FORMAT, listArtifactFiles, portablePath, portableSiblingIndex } from './artifacts.ts';
+import { BUILD_FORMAT, listArtifactFiles, logicalPath, portableSiblingIndex } from './artifacts.ts';
 import { EXIT, print, t, versions, type CommonOptions } from './common.ts';
 
 /** Written next to the data: what the site generator and validate need to know. */
@@ -217,8 +217,7 @@ function inputMetadata(loaded: Awaited<ReturnType<typeof loadConfig>>): BuildInf
 	const files = new Set<string>();
 	const indexes = new Set<string>();
 	const add = (file: string): void => {
-		const portable = portablePath(loaded.baseDir, file);
-		if (portable) files.add(portable);
+		files.add(logicalPath(loaded.baseDir, file));
 		const index = portableSiblingIndex(loaded.baseDir, file);
 		if (index) indexes.add(index);
 	};

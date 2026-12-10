@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 /** Portable metadata format for a generated builder data set. */
 export const BUILD_FORMAT = 'campus-map-builder/build@1' as const;
@@ -10,6 +10,18 @@ export function portablePath(baseDir: string, path: string): string | null {
 	const value = relative(baseDir, path).replaceAll('\\', '/');
 	if (!value || value === '.' || value.startsWith('../') || isAbsolute(value)) return value === '.' ? '.' : null;
 	return value;
+}
+
+/**
+ * Gives an input snapshot a portable logical name even when the snapshot lives
+ * outside the configuration directory. The original absolute path is never returned.
+ */
+export function logicalPath(baseDir: string, path: string): string {
+	const portable = portablePath(baseDir, path);
+	if (portable) return portable;
+	const normalized = path.replaceAll('\\', '/');
+	const match = normalized.match(/(?:^|\/)(sources|raw)(\/.*)$/i);
+	return match ? `${match[1]}${match[2]}` : `external/${basename(path)}`;
 }
 
 /** Lists files below a generated artifact directory in stable order. */
@@ -31,5 +43,5 @@ export async function listArtifactFiles(root: string): Promise<string[]> {
 /** Finds an index next to an input snapshot without ever returning an absolute path. */
 export function portableSiblingIndex(baseDir: string, inputFile: string): string | null {
 	const index = join(dirname(inputFile), 'index.json');
-	return existsSync(index) ? portablePath(baseDir, index) : null;
+	return existsSync(index) ? logicalPath(baseDir, index) : null;
 }

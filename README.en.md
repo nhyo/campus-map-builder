@@ -1,0 +1,185 @@
+# campus-map-builder
+
+[简体中文](README.md) | **English**
+
+[![Node.js >=24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Data format 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/umn-campus-map)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+A general-purpose campus map data builder: fetch raw map data, transform and validate GeoJSON, build routing data, and generate a data directory and static site for a map application.
+
+```text
+Official map sources
+    ↓ fetch
+Raw source snapshots
+    ↓ build
+Display data + routing data
+    ↓ validate / site
+Map application or static site
+```
+
+`campus-map-builder` is the data-generation tool. `umn-campus-map` is one concrete UMN implementation produced by processing UMN data with this builder. The UMN preset is one configuration, not the builder's only target.
+
+## Documentation
+
+- [Design document](DESIGN.md): architecture, data-processing rules, and routing rules.
+- [简体中文 README](README.md): Chinese project documentation.
+
+## Quick start
+
+Node.js 24 or newer is required.
+
+```powershell
+npm install
+
+# Fetch the raw sources listed by the configuration or preset
+npm run cli -- fetch --config campus-map.config.json --out sources
+
+# Build display data, routing data, and reports from local snapshots
+npm run cli -- build --config campus-map.config.json
+
+# Validate the generated directory
+npm run cli -- validate --config campus-map.config.json
+
+# Generate the static site; --build also builds the site
+npm run cli -- site --config campus-map.config.json --build
+```
+
+All commands support `--lang zh-CN|en` and `--json`. JSON output is intended for scripts. Paths in build metadata are relative and never contain developer-machine absolute paths.
+
+## Inputs and outputs
+
+A snapshot file is a copy of raw source data fetched at a particular point in time. It is a build input, not final map data. Keeping snapshots makes builds reproducible and offline, and allows source changes between dates to be compared.
+
+A typical workspace is:
+
+```text
+my-campus/
+├─ campus-map.config.json
+├─ sources/                    # raw snapshots from fetch
+│  ├─ arcgis/
+│  │  ├─ *.geojson
+│  │  └─ index.json             # source, retrieval, and edit metadata
+│  └─ osm/
+│     └─ ways.json
+└─ out/                        # portable build output
+   ├─ data/display/             # four display GeoJSON files
+   ├─ data/routing/             # manifest and routing files
+   ├─ build.json                # build and handoff metadata
+   ├─ report.json
+   ├─ report.md
+   └─ site/                     # generated site project
+```
+
+`fetch` is the only command that accesses the network. `build` reads the configured snapshots. Raw data has its own licenses and terms of use and normally should not be committed to the builder repository.
+
+## Commands
+
+### `fetch`
+
+```text
+campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
+```
+
+Fetches ArcGIS layers, web-map sketches, and OSM data, writing GeoJSON, an OSM snapshot, and `arcgis/index.json`. Each source is written through a temporary file; a failed download does not leave a partial file or replace an existing snapshot.
+
+### `build`
+
+```text
+campus-map-builder build [--config path] [--display-only]
+```
+
+Builds the four display files, routing data, `build.json`, and reports from raw snapshots. The build is assembled in a temporary directory and published to `out/` only after validation. Existing valid output is preserved when a build fails. `--display-only` skips routing data generation.
+
+### `validate`
+
+```text
+campus-map-builder validate [--config path] [--data dir] [--bounds south,west,north,east]
+```
+
+Checks display and routing data against JSON Schema and runs `validateRouteData`. `--data` validates a copied build directory without requiring the original configuration path.
+
+### `compare`
+
+```text
+campus-map-builder compare <A> <B> [--routes file] [--sample n] [--seed s] [--out dir]
+```
+
+Compares display features, routing files, manifests, validation results, and planned routes. `--out` writes `comparison.md` and `comparison.json`.
+
+### `site`
+
+```text
+campus-map-builder site [--config path] [--out dir] [--build]
+```
+
+Generates a SvelteKit static site from completed build output. At runtime the site loads routing data from `static/data/routing` and plans routes through `umn-campus-map/routing/core`; it does not implicitly use the library's bundled UMN routing data.
+
+## Build output and handoff
+
+A successful build writes `out/build.json` with the format:
+
+```text
+campus-map-builder/build@1
+```
+
+It records the builder, preset, `umn-campus-map` version, input snapshots and indexes, output directories, generated files, validation status, generation time, network name, and bounds. Paths use relative paths and `/` separators, so the whole `out/` directory can be copied or archived for another project:
+
+```powershell
+campus-map-builder validate --data path\to\copied\out
+```
+
+At minimum, hand off:
+
+```text
+out/build.json
+out/data/display/
+out/data/routing/       # when routing was built
+out/report.json
+out/report.md
+```
+
+Raw snapshots are inputs for provenance and regeneration; they do not need to be stored beside the final generated directory.
+
+## Source changes
+
+When a source changes:
+
+1. Fetch the new snapshot into a new directory instead of overwriting the old snapshot;
+2. run `build` with the same configuration;
+3. run `validate`;
+4. compare the old and new generated directories with `compare`;
+5. inspect display features, routing networks, entrances, accessibility fields, and fixed routes;
+6. review manual items in the report before handing off the new directory.
+
+Placeholder floor transitions, unknown accessibility states, source licenses, and obvious data anomalies still require human review. Passing `build` and `validate` means structural and rule checks passed; it does not guarantee that the source data has no semantic problems.
+
+## UMN preset
+
+The UMN configuration is in `presets/umn/preset.json`. It contains UMN sources, field mappings, floor codes, routing rules, and site defaults, but no raw UMN data.
+
+```powershell
+npm run cli -- build `
+  --config campus-map.config.json `
+  --var UMN_SOURCES=E:/data/umn-sources
+```
+
+Command-line variables may use local absolute paths, but local paths must not be written into generated data, README examples, or production scripts. `build.json` and routing manifests must remain portable.
+
+## Development
+
+```powershell
+npm run check
+npm test
+
+# Requires snapshots from an umn-campus-map checkout
+$env:UMN_CAMPUS_MAP_REPO='path\to\umn-campus-map'
+npm run test:umn
+```
+
+UMN E2E tests only read snapshots and library data from the specified checkout. They do not modify it. Live-fetch tests require `CMB_LIVE_FETCH=1`, and fetched data should not be committed to Git.
+
+## License
+
+The project code is licensed under [MIT](https://opensource.org/licenses/MIT). Raw map data is subject to the terms of its respective sources.

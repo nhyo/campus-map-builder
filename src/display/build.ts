@@ -14,7 +14,7 @@ import { createSchemaValidators } from '../validate/schemas.ts';
 export const DEFAULT_BOUNDS_MARGIN_METERS = 300;
 const UNSPECIFIED_FLOOR = 'unspecified';
 const NEUTRAL_KEYS = ['buildingId', 'floor', 'buildingName', 'featureId', 'floorName', 'floorOrder'] as const;
-const WGS84_NAMES = new Set([
+export const WGS84_NAMES = new Set([
 	'urn:ogc:def:crs:OGC:1.3:CRS84',
 	'urn:ogc:def:crs:OGC::CRS84',
 	'EPSG:4326',
@@ -98,7 +98,7 @@ function sourceSample(expr: Expression | null | undefined, properties: Record<st
 	return sample;
 }
 
-function matchesWhere(properties: Record<string, unknown> | null, where: Record<string, Scalar | Scalar[]> | undefined): boolean {
+export function matchesWhere(properties: Record<string, unknown> | null, where: Record<string, Scalar | Scalar[]> | undefined): boolean {
 	if (!where) return true;
 	return Object.entries(where).every(([key, wanted]) => {
 		const value = properties?.[key] ?? null;

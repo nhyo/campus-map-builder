@@ -12,6 +12,7 @@ import { ConfigError } from '../config/load.ts';
 import { runBuild } from './build.ts';
 import { runSite } from './site.ts';
 import { runValidate } from './validate.ts';
+import { runFetchOsm } from './fetch-osm.ts';
 import { EXIT, UsageError, type CommonOptions } from './common.ts';
 
 const USAGE = `campus-map-builder <command> [options]
@@ -20,6 +21,7 @@ Commands:
   build      Build the data set and its report from campus-map.config.json
   validate   Check a data set with the JSON Schemas and validateRouteData
   site       Generate the static map site (add --build to build it)
+  fetch-osm  Download OpenStreetMap ways and entrances for the outdoor network
 
 Options:
   --config <path>     Config file (default: ./campus-map.config.json)
@@ -27,8 +29,12 @@ Options:
   --lang zh-CN|en     Language of the report and messages (default: zh-CN)
   --json              Print a machine-readable result
   --data <dir>        validate: data set folder (default: the config's output)
-  --bounds s,w,n,e    validate: coordinate box (default: data extent + 300 m)
-  --out <dir>         site: output folder (default: <output>/site)
+  --bounds s,w,n,e    validate: coordinate box (default: data extent + 300 m);
+                      fetch-osm: box to download (default: config bounds, else the last build)
+  --out <path>        site: output folder (default: <output>/site);
+                      fetch-osm: snapshot file (default: osm/ways.json next to the config)
+  --endpoint <url>    fetch-osm: Overpass API (default: overpass-api.de)
+  --display-only      build: display data only, no routing data
   --build             site: also run npm install and npm run build
   -h, --help          Show this help
 `;
@@ -55,6 +61,7 @@ async function main(argv: string[]): Promise<number> {
 			data: { type: 'string' },
 			bounds: { type: 'string' },
 			out: { type: 'string' },
+			endpoint: { type: 'string' },
 			build: { type: 'boolean', default: false },
 			'display-only': { type: 'boolean', default: false },
 			help: { type: 'boolean', short: 'h', default: false }
@@ -74,11 +81,13 @@ async function main(argv: string[]): Promise<number> {
 	};
 	switch (command) {
 		case 'build':
-			return runBuild(common);
+			return runBuild(common, { displayOnly: values['display-only'] });
 		case 'validate':
 			return runValidate(common, { data: values.data, bounds: values.bounds });
 		case 'site':
 			return runSite(common, { out: values.out, build: values.build });
+		case 'fetch-osm':
+			return runFetchOsm(common, { bounds: values.bounds, out: values.out, endpoint: values.endpoint });
 		default:
 			throw new UsageError(`unknown command "${command}"`);
 	}

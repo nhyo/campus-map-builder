@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
-import { folderSize, generateSite, siteConfig } from '../site/generate.ts';
+import { folderSize, generateSite, libraryDataInSite, siteConfig } from '../site/generate.ts';
+import { PROJECT_RULES } from '../routing/settings.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
 import { EXIT, UsageError, print, t, versions, type CommonOptions } from './common.ts';
 
@@ -24,20 +25,23 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	}
 	const info = JSON.parse(await readFile(infoPath, 'utf8')) as BuildInfo;
 	const { builder } = versions();
+	const routingDir = join(loaded.outputDir, 'data', 'routing');
+	const hasRouting = info.routing && existsSync(join(routingDir, 'manifest.json'));
+	const rules: string[] = hasRouting ? (JSON.parse(await readFile(join(routingDir, 'manifest.json'), 'utf8')).projectRules ?? []) : [];
 	const config = siteConfig({
+		routing: { enabled: hasRouting, allowUnknownAccessibility: rules.includes(PROJECT_RULES.unknownAccessibilityAllowed) },
 		settings: loaded.config.site ?? {},
 		networkName: info.network.name,
 		bounds: info.bounds,
-		dataBounds: info.dataBounds,
+		dataBounds: info.displayBounds ?? info.dataBounds,
 		generatedAt: info.generatedAt,
 		libraryVersion: loaded.config.site?.libraryVersion ?? info.libraryVersion,
 		builderVersion: builder
 	});
 	const outDir = extra.out ? resolve(extra.out) : join(loaded.outputDir, 'site');
-	const routingDir = join(loaded.outputDir, 'data', 'routing');
 	await generateSite(outDir, config, {
 		display: join(loaded.outputDir, 'data', 'display'),
-		routing: info.routing && existsSync(routingDir) ? routingDir : null
+		routing: hasRouting ? routingDir : null
 	});
 	const L = options.lang;
 	const rel = (p: string) => relative(process.cwd(), p) || '.';
@@ -63,5 +67,17 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 			`Static site: ${rel(built)} (${size.files} files, ${(size.bytes / 1024 / 1024).toFixed(1)} MB; this data set ${(own.bytes / 1024 / 1024).toFixed(1)} MB)`
 		)
 	);
+	const bundled = await libraryDataInSite(built);
+	if (bundled.length) {
+		const mb = (bundled.reduce((s, f) => s + f.bytes, 0) / 1024 / 1024).toFixed(1);
+		print(
+			t(
+				L,
+				`注意：网站里还带着 umn-campus-map 自带的 ${bundled.length} 个路线数据文件（共 ${mb} MB），这是库的路线模块打包进来的，网站不会用到它们。库新增不含数据的入口后可以去掉（见 DESIGN.md §8 第 1 条）。`,
+				`Note: the site also carries ${bundled.length} routing data files of umn-campus-map itself (${mb} MB), bundled by the library's routing module; the site does not use them. They go away once the library has an entry without data (DESIGN.md §8, item 1).`
+			)
+		);
+		for (const file of bundled) print(`  ${file.file}  ${(file.bytes / 1024).toFixed(0)} KB`);
+	}
 	return EXIT.ok;
 }

@@ -5,43 +5,89 @@
 	"type": "object",
 	"additionalProperties": false,
 	"properties": {
-		"$schema": { "type": "string" },
-		"preset": { "type": ["string", "null"], "description": "Built-in preset merged under this file, for example \"umn\"." },
+		"$schema": {
+			"type": "string"
+		},
+		"preset": {
+			"type": [
+				"string",
+				"null"
+			],
+			"description": "Built-in preset merged under this file, for example \"umn\"."
+		},
 		"vars": {
 			"type": "object",
 			"description": "Values for ${NAME} in file paths. --var NAME=value overrides them.",
-			"additionalProperties": { "type": "string" }
+			"additionalProperties": {
+				"type": "string"
+			}
 		},
 		"network": {
 			"type": "object",
-			"required": ["name"],
+			"required": [
+				"name"
+			],
 			"additionalProperties": false,
-			"properties": { "name": { "type": "string", "minLength": 1, "description": "Name of the network, written to manifest.network.name." } }
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Name of the network, written to manifest.network.name."
+				}
+			}
 		},
 		"bounds": {
 			"description": "\"auto\": the data's extent plus boundsMarginMeters.",
-			"oneOf": [{ "const": "auto" }, { "$ref": "#/$defs/bounds" }]
+			"oneOf": [
+				{
+					"const": "auto"
+				},
+				{
+					"$ref": "#/$defs/bounds"
+				}
+			]
 		},
-		"boundsMarginMeters": { "type": "number", "minimum": 0 },
+		"boundsMarginMeters": {
+			"type": "number",
+			"minimum": 0
+		},
 		"inputs": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"buildings": { "$ref": "#/$defs/inputList" },
-				"hallways": { "$ref": "#/$defs/inputList" },
-				"routes": { "$ref": "#/$defs/inputList" },
-				"differentLevel": { "$ref": "#/$defs/inputList" }
+				"buildings": {
+					"$ref": "#/$defs/inputList"
+				},
+				"hallways": {
+					"$ref": "#/$defs/inputList"
+				},
+				"routes": {
+					"$ref": "#/$defs/inputList"
+				},
+				"differentLevel": {
+					"$ref": "#/$defs/inputList"
+				}
 			}
 		},
-		"fields": { "$ref": "#/$defs/fieldMap" },
+		"fields": {
+			"$ref": "#/$defs/fieldMap"
+		},
 		"layers": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"buildings": { "$ref": "#/$defs/layer" },
-				"hallways": { "$ref": "#/$defs/layer" },
-				"routes": { "$ref": "#/$defs/layer" },
-				"differentLevel": { "$ref": "#/$defs/layer" }
+				"buildings": {
+					"$ref": "#/$defs/layer"
+				},
+				"hallways": {
+					"$ref": "#/$defs/layer"
+				},
+				"routes": {
+					"$ref": "#/$defs/layer"
+				},
+				"differentLevel": {
+					"$ref": "#/$defs/layer"
+				}
 			}
 		},
 		"floors": {
@@ -52,12 +98,24 @@
 					"type": "object",
 					"additionalProperties": false,
 					"properties": {
-						"name": { "type": "string", "description": "May use {code} and, for numeric codes, {n}." },
-						"numericOnly": { "type": "boolean" }
+						"name": {
+							"type": "string",
+							"description": "May use {code} and, for numeric codes, {n}."
+						},
+						"numericOnly": {
+							"type": "boolean"
+						}
 					}
 				},
-				"codes": { "$ref": "#/$defs/floorEntries" },
-				"byBuilding": { "type": "object", "additionalProperties": { "$ref": "#/$defs/floorEntries" } }
+				"codes": {
+					"$ref": "#/$defs/floorEntries"
+				},
+				"byBuilding": {
+					"type": "object",
+					"additionalProperties": {
+						"$ref": "#/$defs/floorEntries"
+					}
+				}
 			}
 		},
 		"lookups": {
@@ -66,138 +124,1014 @@
 				"oneOf": [
 					{
 						"type": "object",
-						"required": ["file"],
+						"required": [
+							"file"
+						],
 						"additionalProperties": false,
-						"properties": { "file": { "type": "string" }, "key": { "type": "string" }, "value": { "type": "string" } }
+						"properties": {
+							"file": {
+								"type": "string"
+							},
+							"key": {
+								"type": "string"
+							},
+							"value": {
+								"type": "string"
+							}
+						}
 					},
 					{
 						"type": "object",
-						"required": ["values"],
+						"required": [
+							"values"
+						],
 						"additionalProperties": false,
-						"properties": { "values": { "type": "object", "additionalProperties": { "$ref": "#/$defs/scalar" } } }
+						"properties": {
+							"values": {
+								"type": "object",
+								"additionalProperties": {
+									"$ref": "#/$defs/scalar"
+								}
+							}
+						}
 					}
 				]
 			}
 		},
-		"keepSourceProperties": { "type": "boolean" },
+		"keepSourceProperties": {
+			"type": "boolean"
+		},
 		"normalize": {
 			"type": "object",
 			"additionalProperties": false,
-			"properties": { "dropDuplicatePoints": { "type": "boolean" }, "fixAxisOrder": { "type": "boolean" } }
+			"properties": {
+				"dropDuplicatePoints": {
+					"type": "boolean"
+				},
+				"fixAxisOrder": {
+					"type": "boolean"
+				}
+			}
 		},
-		"routing": { "type": "object", "description": "Routing data (phase 2)." },
+		"routing": {
+			"type": "object",
+			"description": "Routing data. Defaults are the settings of umn-campus-map.",
+			"additionalProperties": false,
+			"properties": {
+				"sources": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"elevators": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"buildingId": {
+											"$ref": "#/$defs/expression"
+										},
+										"floor": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"accessibleElevators": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"device": {
+											"$ref": "#/$defs/expression"
+										},
+										"site": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"floorNameChanges": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"name": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"notAccessible": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"stairs": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"buildingId": {
+											"$ref": "#/$defs/expression"
+										},
+										"floor": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"entrances": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"accessible": {
+											"$ref": "#/$defs/expression"
+										},
+										"poweredDoor": {
+											"$ref": "#/$defs/expression"
+										},
+										"interiorConnection": {
+											"$ref": "#/$defs/expression"
+										},
+										"name": {
+											"$ref": "#/$defs/expression"
+										},
+										"site": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"routeConnections": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"name": {
+											"$ref": "#/$defs/expression"
+										},
+										"level": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"footprints": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"buildingId": {
+											"$ref": "#/$defs/expression"
+										},
+										"buildingName": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"closures": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"label": {
+											"$ref": "#/$defs/expression"
+										},
+										"text": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"infoLabels": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"text": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"wayfinding": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"name": {
+											"$ref": "#/$defs/expression"
+										},
+										"description": {
+											"$ref": "#/$defs/expression"
+										},
+										"updatedAt": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						},
+						"structures": {
+							"type": "object",
+							"required": [
+								"inputs"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"inputs": {
+									"$ref": "#/$defs/routingInputList"
+								},
+								"fields": {
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"type": {
+											"$ref": "#/$defs/expression"
+										}
+									}
+								},
+								"objectId": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						}
+					}
+				},
+				"segments": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"fields": {
+							"type": "object",
+							"additionalProperties": false,
+							"properties": {
+								"createdAt": {
+									"$ref": "#/$defs/expression"
+								},
+								"updatedAt": {
+									"$ref": "#/$defs/expression"
+								},
+								"environment": {
+									"$ref": "#/$defs/expression"
+								},
+								"siteBuildingFloor": {
+									"$ref": "#/$defs/expression"
+								}
+							}
+						}
+					}
+				},
+				"outdoor": {
+					"oneOf": [
+						{
+							"type": "object",
+							"required": [
+								"source"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"source": {
+									"const": "none"
+								}
+							}
+						},
+						{
+							"type": "object",
+							"required": [
+								"source",
+								"file"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"source": {
+									"const": "osm-snapshot"
+								},
+								"file": {
+									"type": "string",
+									"minLength": 1
+								}
+							}
+						},
+						{
+							"type": "object",
+							"required": [
+								"source",
+								"file"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"source": {
+									"const": "geojson"
+								},
+								"file": {
+									"type": "string",
+									"minLength": 1
+								},
+								"where": {
+									"type": "object",
+									"additionalProperties": {
+										"oneOf": [
+											{
+												"$ref": "#/$defs/scalar"
+											},
+											{
+												"type": "array",
+												"items": {
+													"$ref": "#/$defs/scalar"
+												}
+											}
+										]
+									}
+								},
+								"name": {
+									"type": "string"
+								},
+								"license": {
+									"type": "string"
+								}
+							}
+						}
+					]
+				},
+				"projectRules": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"openBothWays": {
+							"type": "boolean"
+						},
+						"entranceAllFloors": {
+							"type": "boolean"
+						},
+						"walkFloorCodeChanges": {
+							"type": "boolean"
+						},
+						"joinGaps": {
+							"type": "boolean"
+						},
+						"verticalAllFloors": {
+							"type": "boolean"
+						},
+						"syntheticEntrances": {
+							"type": "boolean"
+						},
+						"outdoorUnrestricted": {
+							"type": "boolean"
+						},
+						"unknownAccessibilityAllowed": {
+							"type": "boolean"
+						}
+					}
+				},
+				"sameBuildingConnected": {
+					"type": "boolean"
+				},
+				"snapEndpointsMeters": {
+					"type": "number",
+					"minimum": 0
+				},
+				"thresholdsMeters": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"elevatorAttachMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"floorNameChangeMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"nonAdaMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"accessibleElevatorMatchMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"elevatorClusterMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"entranceNodeMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"entranceBuildingMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"accessibleConnectionMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"stairClusterMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"stairRouteMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"closureFullFraction": {
+							"type": "number",
+							"minimum": 0
+						},
+						"gapCandidateMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"entranceOutdoorMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"syntheticEntranceOutdoorMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"verticalFloorLinkMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"wayfindingAttachMeters": {
+							"type": "number",
+							"minimum": 0
+						},
+						"infoLabelMeters": {
+							"type": "number",
+							"minimum": 0
+						}
+					}
+				},
+				"estimates": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"walkingMetersPerSecond": {
+							"type": "number",
+							"minimum": 0
+						},
+						"stairsMetersPerSecond": {
+							"type": "number",
+							"minimum": 0
+						},
+						"stairsFixedSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"elevatorFixedSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"floorTransitionSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"sameBuildingFloorChangeSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"entranceFloorChangeSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"buildingConnectionSeconds": {
+							"type": "number",
+							"minimum": 0
+						}
+					}
+				},
+				"manifest": {
+					"type": "object",
+					"additionalProperties": false,
+					"properties": {
+						"sourceName": {
+							"type": "string",
+							"minLength": 1
+						},
+						"coverage": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"staleAfterSeconds": {
+							"type": "number",
+							"minimum": 0
+						},
+						"staleNote": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		},
 		"site": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"title": { "$ref": "#/$defs/localized" },
-				"networkName": { "type": "string", "minLength": 1 },
-				"defaultLocale": { "enum": ["zh-CN", "en"] },
-				"labels": { "type": "object", "additionalProperties": { "type": "object" } },
-				"theme": { "type": "object" },
+				"title": {
+					"$ref": "#/$defs/localized"
+				},
+				"networkName": {
+					"type": "string",
+					"minLength": 1
+				},
+				"defaultLocale": {
+					"enum": [
+						"zh-CN",
+						"en"
+					]
+				},
+				"labels": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "object"
+					}
+				},
+				"theme": {
+					"type": "object"
+				},
 				"tiles": {
 					"type": "object",
 					"additionalProperties": false,
 					"properties": {
-						"url": { "type": "string" },
-						"attribution": { "type": "string" },
-						"maxNativeZoom": { "type": "integer", "minimum": 0, "maximum": 22 }
+						"url": {
+							"type": "string"
+						},
+						"attribution": {
+							"type": "string"
+						},
+						"maxNativeZoom": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 22
+						}
 					}
 				},
-				"bounds": { "oneOf": [{ "const": "auto" }, { "type": "null" }, { "$ref": "#/$defs/bounds" }] },
-				"center": {
+				"bounds": {
 					"oneOf": [
-						{ "const": "auto" },
-						{ "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "minItems": 2, "maxItems": 2 }
+						{
+							"const": "auto"
+						},
+						{
+							"type": "null"
+						},
+						{
+							"$ref": "#/$defs/bounds"
+						}
 					]
 				},
-				"initialZoom": { "type": "number", "minimum": 0, "maximum": 22 },
-				"minZoom": { "type": "number", "minimum": 0, "maximum": 22 },
-				"maxZoom": { "type": "number", "minimum": 0, "maximum": 22 },
+				"center": {
+					"oneOf": [
+						{
+							"const": "auto"
+						},
+						{
+							"type": "array",
+							"prefixItems": [
+								{
+									"type": "number"
+								},
+								{
+									"type": "number"
+								}
+							],
+							"minItems": 2,
+							"maxItems": 2
+						}
+					]
+				},
+				"initialZoom": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 22
+				},
+				"minZoom": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 22
+				},
+				"maxZoom": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 22
+				},
 				"controls": {
 					"type": "object",
 					"additionalProperties": false,
 					"properties": {
-						"legend": { "type": "boolean" },
-						"zoom": { "type": "boolean" },
-						"modeToggle": { "type": "boolean" },
-						"modeBadge": { "type": "boolean" }
+						"legend": {
+							"type": "boolean"
+						},
+						"zoom": {
+							"type": "boolean"
+						},
+						"modeToggle": {
+							"type": "boolean"
+						},
+						"modeBadge": {
+							"type": "boolean"
+						}
 					}
 				},
-				"startInNetworkMode": { "type": "boolean" },
-				"libraryVersion": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" }
+				"startInNetworkMode": {
+					"type": "boolean"
+				},
+				"libraryVersion": {
+					"type": "string",
+					"pattern": "^\\d+\\.\\d+\\.\\d+$"
+				}
 			}
 		},
 		"output": {
 			"type": "object",
 			"additionalProperties": false,
-			"properties": { "dir": { "type": "string" } }
+			"properties": {
+				"dir": {
+					"type": "string"
+				}
+			}
 		}
 	},
 	"$defs": {
-		"scalar": { "type": ["string", "number", "boolean", "null"] },
+		"scalar": {
+			"type": [
+				"string",
+				"number",
+				"boolean",
+				"null"
+			]
+		},
 		"bounds": {
 			"type": "object",
-			"required": ["south", "west", "north", "east"],
+			"required": [
+				"south",
+				"west",
+				"north",
+				"east"
+			],
 			"additionalProperties": false,
 			"properties": {
-				"south": { "type": "number", "minimum": -90, "maximum": 90 },
-				"west": { "type": "number", "minimum": -180, "maximum": 180 },
-				"north": { "type": "number", "minimum": -90, "maximum": 90 },
-				"east": { "type": "number", "minimum": -180, "maximum": 180 }
+				"south": {
+					"type": "number",
+					"minimum": -90,
+					"maximum": 90
+				},
+				"west": {
+					"type": "number",
+					"minimum": -180,
+					"maximum": 180
+				},
+				"north": {
+					"type": "number",
+					"minimum": -90,
+					"maximum": 90
+				},
+				"east": {
+					"type": "number",
+					"minimum": -180,
+					"maximum": 180
+				}
 			}
 		},
 		"inputList": {
 			"type": "array",
 			"items": {
 				"type": "object",
-				"required": ["file"],
+				"required": [
+					"file"
+				],
 				"additionalProperties": false,
 				"properties": {
-					"file": { "type": "string", "minLength": 1 },
+					"file": {
+						"type": "string",
+						"minLength": 1
+					},
 					"where": {
 						"type": "object",
 						"additionalProperties": {
-							"oneOf": [{ "$ref": "#/$defs/scalar" }, { "type": "array", "items": { "$ref": "#/$defs/scalar" } }]
+							"oneOf": [
+								{
+									"$ref": "#/$defs/scalar"
+								},
+								{
+									"type": "array",
+									"items": {
+										"$ref": "#/$defs/scalar"
+									}
+								}
+							]
 						}
+					},
+					"layer": {
+						"type": "string",
+						"minLength": 1
+					},
+					"sourceName": {
+						"type": "string",
+						"minLength": 1
+					},
+					"url": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
 					}
 				}
 			}
 		},
 		"expression": {
 			"description": "A field name, an expression object, or null to turn the property off. Checked in detail when the config is loaded.",
-			"type": ["string", "object", "null"]
+			"type": [
+				"string",
+				"object",
+				"null"
+			]
 		},
 		"fieldMap": {
 			"type": "object",
 			"additionalProperties": false,
 			"properties": {
-				"buildingId": { "$ref": "#/$defs/expression" },
-				"floor": { "$ref": "#/$defs/expression" },
-				"buildingName": { "$ref": "#/$defs/expression" },
-				"featureId": { "$ref": "#/$defs/expression" },
-				"floorName": { "$ref": "#/$defs/expression" },
-				"floorOrder": { "$ref": "#/$defs/expression" }
+				"buildingId": {
+					"$ref": "#/$defs/expression"
+				},
+				"floor": {
+					"$ref": "#/$defs/expression"
+				},
+				"buildingName": {
+					"$ref": "#/$defs/expression"
+				},
+				"featureId": {
+					"$ref": "#/$defs/expression"
+				},
+				"floorName": {
+					"$ref": "#/$defs/expression"
+				},
+				"floorOrder": {
+					"$ref": "#/$defs/expression"
+				}
 			}
 		},
 		"layer": {
 			"type": "object",
 			"additionalProperties": false,
-			"properties": { "fields": { "$ref": "#/$defs/fieldMap" } }
+			"properties": {
+				"fields": {
+					"$ref": "#/$defs/fieldMap"
+				}
+			}
 		},
 		"floorEntries": {
 			"type": "object",
 			"additionalProperties": {
 				"type": "object",
 				"additionalProperties": false,
-				"properties": { "name": { "type": "string" }, "order": { "type": "number" } }
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"order": {
+						"type": "number"
+					}
+				}
 			}
 		},
 		"localized": {
 			"oneOf": [
-				{ "type": "string" },
-				{ "type": "object", "additionalProperties": { "type": "string" } }
+				{
+					"type": "string"
+				},
+				{
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					}
+				}
 			]
+		},
+		"routingInputList": {
+			"type": "array",
+			"minItems": 1,
+			"items": {
+				"type": "object",
+				"required": [
+					"file"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"file": {
+						"type": "string",
+						"minLength": 1
+					},
+					"where": {
+						"type": "object",
+						"additionalProperties": {
+							"oneOf": [
+								{
+									"$ref": "#/$defs/scalar"
+								},
+								{
+									"type": "array",
+									"items": {
+										"$ref": "#/$defs/scalar"
+									}
+								}
+							]
+						}
+					},
+					"layer": {
+						"type": "string",
+						"minLength": 1
+					},
+					"sourceName": {
+						"type": "string",
+						"minLength": 1
+					},
+					"url": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"updatedAt": {
+						"type": "string"
+					}
+				}
+			}
 		}
 	}
 }

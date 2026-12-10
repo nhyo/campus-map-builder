@@ -258,8 +258,12 @@ my-campus/
 
 ```jsonc
 "routing": {
-  "sources": { "elevators": …, "stairs": …, "floorNameChanges": …, "entrances": …,
-               "footprints": …, "notAccessible": …, "closures": …, "infoLabels": … },  // 全部可选
+  "sources": {                          // 全部可选；每项 { inputs: [{ file, where, layer, sourceName, url, title }], fields, objectId }
+    "elevators": …, "accessibleElevators": …, "floorNameChanges": …, "notAccessible": …,
+    "stairs": …, "entrances": …, "routeConnections": …, "footprints": …,
+    "closures": …, "infoLabels": …, "wayfinding": …, "structures": …
+  },
+  "segments": { "fields": { "createdAt": …, "updatedAt": …, "environment": …, "siteBuildingFloor": … } },
   "outdoor": { "source": "none" | "osm-snapshot" | "overpass" | "geojson", … },
   "projectRules": {                      // 默认值 = UMN 的设置：全部 true
     "openBothWays": true, "entranceAllFloors": true, "walkFloorCodeChanges": true,
@@ -290,6 +294,7 @@ my-campus/
 
 - **第 8 条不是构建规则**：它说的是库规划器的默认值（`graph.ts`、`engine.ts` 里 `allowUnknownAccessibility` 默认 `true`），构建数据时什么都不做。开关只决定 manifest 写不写这句话，以及生成的网站显式传 `true` 还是 `false`。
 - **同楼互通不写进 manifest**：库脚本按这条假设添加了 `sameBuilding` 边和转换节点（来源写的是 `derived: same-building rule (project assumption, not in the official data)`），但 `projectRules` 里没有它。本项目照同样的方式处理：只记在这些边和节点上，不写进 `projectRules`。
+- **实现时补充（2026-12-10）**：关闭 `walkFloorCodeChanges` 时，第 10 步“断开部分合并”也不跨楼层编码连接，只列进 `needsManualReview`。否则这两条线端会被合并规则用一个“未知”楼层转换重新连上，开关就失去作用。默认设置（全部打开）下与 UMN 完全相同。
 - 8 条原文放在一个常量表里统一维护。测试检查：默认配置（也就是 UMN 的设置）输出的 `projectRules`，与已安装包的 `manifest.json` 逐字一致。
 
 ### 5.3 校验
@@ -300,7 +305,7 @@ my-campus/
 
 ## 6. 网站模板和生成器
 
-- SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。
+- SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染）。SvelteKit 3 去掉了 `$lib`，模板用 Node 的 `imports`（`package.json` 里的 `#lib`），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。
 - 页面：全屏地图（`CampusMap variant="fill"`）+ 侧栏：建筑搜索和列表、楼层选择、线段详情；有路线数据时多一个“路线”面板：起点、终点（建筑 + 楼层）、“只走无障碍路线”，用 `planHybridRoute({ graph, … })` 规划，传入 `getRouteInstructions(…, { networkName })`。
 - 语言：`zh-CN`、`en` 两套，右上角切换；地图文字用 `labels`（中文以库的 `CAMPUS_MAP_LABELS_ZH_CN` 为底，用户可覆盖），网站自身文字用模板内的两套字典。
 - `site.config.json`（由配置文件的 `site` 一节生成）：

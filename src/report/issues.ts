@@ -212,6 +212,16 @@ export const WORDING = {
 			en: (p) => `validateRouteData check ${p.check}, ${p.count} found: ${p.message}${p.ids?.length ? ` (e.g. ${list(p.ids)})` : ''}`
 		}
 	},
+	'routing-source-skipped': {
+		message: {
+			'zh-CN': (p) => `路线来源 ${p.kind} 有 ${p.count} 个要素被跳过（${p.reason}）。`,
+			en: (p) => `${p.count} features of routing source ${p.kind} were skipped (${p.reason}).`
+		},
+		fix: {
+			'zh-CN': (p) => `检查 routing.sources.${p.kind} 的字段映射和 where 条件。`,
+			en: (p) => `Check the field mapping and where filters of routing.sources.${p.kind}.`
+		}
+	},
 	'missing-file': {
 		message: {
 			'zh-CN': (p) => `缺少文件 ${p.name}。`,

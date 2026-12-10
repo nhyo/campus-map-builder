@@ -4,6 +4,7 @@
 	import { CAMPUS_MAP_LABELS_ZH_CN, CampusMap, type CampusMapIndex, type GopherWayStatus } from 'umn-campus-map';
 	import site from '#lib/site.config.json';
 	import { LOCALES, floorText, messages } from '#lib/i18n.js';
+	import RoutePanel from '#lib/RoutePanel.svelte';
 
 	type Locale = (typeof LOCALES)[number];
 	const STORAGE_KEY = 'campus-map-locale';
@@ -31,6 +32,8 @@
 	let selectedFloor = $state<string | null>(null);
 	let selectedSegmentId = $state<string | null>(null);
 	let query = $state('');
+	let tab = $state<'buildings' | 'route'>('buildings');
+	let plannedRoute = $state.raw<any>(null);
 
 	const buildings = $derived.by(() => {
 		const all = index?.buildings ?? [];
@@ -84,7 +87,16 @@
 		</header>
 		<p class="network">{m.network}{m.colon}<strong>{site.networkName}</strong></p>
 
-		{#if status === 'error'}
+		{#if site.routing.enabled}
+			<div class="tabs" role="tablist">
+				<button type="button" role="tab" aria-selected={tab === 'buildings'} class:active={tab === 'buildings'} onclick={() => (tab = 'buildings')}>{m.tabBuildings}</button>
+				<button type="button" role="tab" aria-selected={tab === 'route'} class:active={tab === 'route'} onclick={() => (tab = 'route')}>{m.tabRoute}</button>
+			</div>
+		{/if}
+
+		{#if tab === 'route'}
+			<RoutePanel {m} {locale} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} bind:plannedRoute />
+		{:else if status === 'error'}
 			<p role="alert">{m.loadError}</p>
 		{:else if !index}
 			<p class="muted">{m.loading}</p>
@@ -130,7 +142,7 @@
 			{/if}
 		{/if}
 
-		{#if segment}
+		{#if segment && tab === 'buildings'}
 			<section class="segment" aria-label={m.segment}>
 				<h3>{m.segment}</h3>
 				<dl>
@@ -173,6 +185,7 @@
 			showModeToggle={site.controls.modeToggle}
 			showModeBadge={site.controls.modeBadge}
 			selectable
+			{plannedRoute}
 			bind:gopherWayMode={networkMode}
 			bind:selectedBuildingId
 			bind:selectedFloor
@@ -245,6 +258,23 @@
 	button {
 		font: inherit;
 		cursor: pointer;
+	}
+	.tabs {
+		display: flex;
+		border-bottom: 1px solid #d8dee6;
+	}
+	.tabs button {
+		flex: 1;
+		border: 0;
+		border-bottom: 2px solid transparent;
+		background: none;
+		padding: 0.4rem 0;
+		color: #5b6875;
+	}
+	.tabs button.active {
+		color: var(--accent);
+		border-bottom-color: var(--accent);
+		font-weight: 600;
 	}
 	.lang {
 		border: 1px solid var(--accent);

@@ -17,6 +17,7 @@ import {
 	type LookupSpec,
 	type TargetField
 } from './types.ts';
+import { SOURCE_FIELDS, SOURCE_KINDS, type RoutingConfig, type RoutingInputSpec, type SourceKind } from '../routing/settings.ts';
 
 export const CONFIG_FILE_NAME = 'campus-map.config.json';
 const PRESETS_DIR = fileURLToPath(new URL('../../presets/', import.meta.url));
@@ -33,6 +34,22 @@ export class ConfigError extends Error {
 
 export type LayerFields = Partial<Record<TargetField, Expression | null>>;
 
+/** A routing source layer with its checked expressions. */
+export interface LoadedSource {
+	inputs: RoutingInputSpec[];
+	fields: Record<string, Expression | null>;
+	objectId: Expression;
+}
+
+export interface LoadedRouting {
+	config: RoutingConfig;
+	sources: Partial<Record<SourceKind, LoadedSource>>;
+	segmentFields: Record<string, Expression | null>;
+}
+
+/** Default id of a source feature: OBJECTID when the data has one. */
+const DEFAULT_OBJECT_ID: Expression = { field: 'OBJECTID' };
+
 export interface LoadedConfig {
 	/** Merged with the preset; `file` paths are absolute. */
 	config: BuilderConfig;
@@ -44,6 +61,8 @@ export interface LoadedConfig {
 	outputDir: string;
 	/** Layers that have at least one input file. */
 	layers: LayerName[];
+	/** The routing section, checked; null when the config has none. */
+	routing: LoadedRouting | null;
 }
 
 export interface LoadOptions {
@@ -137,6 +156,44 @@ function layerFields(config: BuilderConfig, layer: LayerName, problems: string[]
 	return { fields, failed };
 }
 
+function checked(input: unknown, path: string, problems: string[]): Expression | null | undefined {
+	try {
+		return checkExpression(input as never, path);
+	} catch (error) {
+		if (!(error instanceof ExpressionError)) throw error;
+		problems.push(error.message);
+		return undefined;
+	}
+}
+
+function routingSection(config: BuilderConfig, problems: string[]): LoadedRouting | null {
+	const routing = config.routing as RoutingConfig | undefined;
+	if (!routing) return null;
+	const sources: LoadedRouting['sources'] = {};
+	for (const kind of SOURCE_KINDS) {
+		const spec = routing.sources?.[kind];
+		if (!spec) continue;
+		const fields: Record<string, Expression | null> = {};
+		let ok = true;
+		for (const [name, input] of Object.entries(spec.fields ?? {})) {
+			const expr = checked(input, `routing.sources.${kind}.fields.${name}`, problems);
+			if (expr === undefined) ok = false;
+			else fields[name] = expr;
+		}
+		for (const required of SOURCE_FIELDS[kind].required) {
+			if (!fields[required] && ok) problems.push(`routing.sources.${kind}: no mapping for ${required} (set routing.sources.${kind}.fields.${required})`);
+		}
+		const objectId = spec.objectId === undefined ? DEFAULT_OBJECT_ID : checked(spec.objectId, `routing.sources.${kind}.objectId`, problems);
+		sources[kind] = { inputs: spec.inputs, fields, objectId: objectId ?? DEFAULT_OBJECT_ID };
+	}
+	const segmentFields: Record<string, Expression | null> = {};
+	for (const [name, input] of Object.entries(routing.segments?.fields ?? {})) {
+		const expr = checked(input, `routing.segments.fields.${name}`, problems);
+		if (expr !== undefined) segmentFields[name] = expr;
+	}
+	return { config: routing, sources, segmentFields };
+}
+
 async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, unknown>> {
 	if ('values' in spec) return new Map(Object.entries(spec.values));
 	const data = await readJson(spec.file);
@@ -195,6 +252,11 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		}
 	}
 
+	const routing = routingSection(config, problems);
+	if (routing && !layers.includes('routes') && !layers.includes('differentLevel')) {
+		problems.push('routing: the routing data is built from the network lines; give inputs.routes or inputs.differentLevel');
+	}
+
 	const lookups = new Map<string, Map<string, unknown>>();
 	for (const [name, spec] of Object.entries(config.lookups ?? {})) {
 		try {
@@ -210,6 +272,11 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		for (const branch of expr.firstOf ?? []) collect(branch as Expression);
 	};
 	for (const layer of LAYERS) for (const expr of Object.values(fields[layer])) collect(expr);
+	for (const source of Object.values(routing?.sources ?? {})) {
+		for (const expr of Object.values(source.fields)) collect(expr);
+		collect(source.objectId);
+	}
+	for (const expr of Object.values(routing?.segmentFields ?? {})) collect(expr);
 	for (const name of used) if (!config.lookups?.[name]) problems.push(`lookup "${name}" is used but not defined in "lookups"`);
 
 	if (problems.length) throw new ConfigError(problems);
@@ -219,6 +286,7 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		fields,
 		lookups,
 		layers,
+		routing,
 		outputDir: resolve(baseDir, config.output?.dir ?? 'out')
 	};
 }

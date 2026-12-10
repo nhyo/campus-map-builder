@@ -51,6 +51,8 @@ export interface SiteConfig {
 	maxZoom: number;
 	controls: { legend: boolean; zoom: boolean; modeToggle: boolean; modeBadge: boolean };
 	startInNetworkMode: boolean;
+	/** Route panel: on when the data set has routing data. */
+	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
 	data: { generatedAt: string; libraryVersion: string; builderVersion: string };
 }
 
@@ -63,6 +65,7 @@ export interface SiteInput {
 	generatedAt: string;
 	libraryVersion: string;
 	builderVersion: string;
+	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
 }
 
 function deepMergeTheme(base: Record<string, unknown>, extra: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -107,6 +110,7 @@ export function siteConfig(input: SiteInput): SiteConfig {
 		maxZoom: s.maxZoom ?? 22,
 		controls: { legend: true, zoom: true, modeToggle: true, modeBadge: true, ...s.controls },
 		startInNetworkMode: s.startInNetworkMode ?? true,
+		routing: input.routing,
 		data: { generatedAt: input.generatedAt, libraryVersion: input.libraryVersion, builderVersion: input.builderVersion }
 	};
 }
@@ -130,7 +134,39 @@ export async function generateSite(outDir: string, config: SiteConfig, dataDirs:
 	await writeFile(pkgPath, pkg);
 	await writeFile(join(outDir, 'src', 'lib', 'site.config.json'), `${JSON.stringify(config, null, '\t')}\n`);
 	await cp(dataDirs.display, join(outDir, 'static', 'data', 'display'), { recursive: true });
-	if (dataDirs.routing) await cp(dataDirs.routing, join(outDir, 'static', 'data', 'routing'), { recursive: true });
+	if (dataDirs.routing) {
+		await cp(dataDirs.routing, join(outDir, 'static', 'data', 'routing'), { recursive: true });
+	} else {
+		// No routing data: leave the library's routing module (and the data it bundles) out of the site.
+		await writeFile(join(outDir, 'src', 'lib', 'route.js'), ROUTE_STUB);
+	}
+}
+
+const ROUTE_STUB = `// This data set has no routing data; the route panel is not shown.
+export async function loadGraph() {
+	throw new Error('no routing data');
+}
+export async function planRoute() {
+	throw new Error('no routing data');
+}
+`;
+
+/** Data files of umn-campus-map's own routing data, which its routing module bundles (see DESIGN.md §8). */
+const LIBRARY_DATA_FILES = ['manifest', 'nodes', 'edges', 'access-points', 'vertical-connectors', 'segment-attributes', 'route-status', 'outdoor-network', 'buildings'];
+
+/** Library data files in a built site (outside its own data/ folder), with sizes. */
+export async function libraryDataInSite(buildDir: string): Promise<{ file: string; bytes: number }[]> {
+	if (!existsSync(buildDir)) return [];
+	const out: { file: string; bytes: number }[] = [];
+	for (const entry of await readdir(buildDir, { recursive: true, withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		const path = join(entry.parentPath, entry.name);
+		const rel = path.slice(buildDir.length + 1).replaceAll('\\', '/');
+		if (rel.startsWith('data/')) continue;
+		const base = entry.name.split('.')[0]!;
+		if (LIBRARY_DATA_FILES.includes(base) && /\.(geo)?json$/.test(entry.name)) out.push({ file: rel, bytes: (await stat(path)).size });
+	}
+	return out.sort((a, b) => a.file.localeCompare(b.file));
 }
 
 /** Total size and count of the files under a folder. */

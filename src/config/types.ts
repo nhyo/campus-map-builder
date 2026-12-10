@@ -1,4 +1,5 @@
 import type { ExpressionInput } from '../mapping/expression.ts';
+import type { RoutingConfig } from '../routing/settings.ts';
 
 /** The four display layers, keyed as umn-campus-map's `GopherWaySources`. */
 export const LAYERS = ['buildings', 'hallways', 'routes', 'differentLevel'] as const;
@@ -26,6 +27,11 @@ export interface InputSpec {
 	file: string;
 	/** Keep only features whose properties equal these values (an array means any of them). */
 	where?: Record<string, Scalar | Scalar[]>;
+	/** Provenance written to the routing data: layer name (default: file name), source text, URL, title. */
+	layer?: string;
+	sourceName?: string;
+	url?: string;
+	title?: string;
 }
 
 export interface FloorEntry {
@@ -74,7 +80,7 @@ export interface BuilderConfig {
 		/** Swap [lat, lng] to [lng, lat] when a layer is clearly the wrong way round (default false). */
 		fixAxisOrder?: boolean;
 	};
-	routing?: Record<string, unknown>;
+	routing?: RoutingConfig;
 	site?: SiteSettings;
 	output?: { dir?: string };
 }

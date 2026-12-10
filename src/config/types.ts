@@ -2,7 +2,7 @@ import type { ExpressionInput } from '../mapping/expression.ts';
 import type { RoutingConfig } from '../routing/settings.ts';
 import type { FetchConfig } from '../fetch/run.ts';
 
-/** The four display layers, keyed as umn-campus-map's `GopherWaySources`. */
+/** The four display layers consumed by a campus map application. */
 export const LAYERS = ['buildings', 'hallways', 'routes', 'differentLevel'] as const;
 export type LayerName = (typeof LAYERS)[number];
 
@@ -105,6 +105,6 @@ export interface SiteSettings {
 	controls?: Partial<Record<'legend' | 'zoom' | 'modeToggle' | 'modeBadge', boolean>>;
 	/** Show the network layer when the page opens (default true). */
 	startInNetworkMode?: boolean;
-	/** Version of umn-campus-map the site installs (default: the one this tool uses). */
+	/** Version of the routing/display runtime the site installs. */
 	libraryVersion?: string;
 }

@@ -7,13 +7,13 @@ import { haversine } from '../geo/basic.ts';
 export type Coord = [number, number];
 export type Line = Coord[];
 
-/** Metres per degree of latitude (same value as umn-campus-map's build script). */
+/** Mean metres per degree of latitude used by the local projection. */
 export const M_PER_DEG_LAT = 111_195;
 
 /**
  * Latitude for converting longitude degrees to metres. null (default): the local latitude
  * of the points involved, right anywhere. A fixed value reproduces a build script that
- * used one latitude for its whole campus (umn-campus-map: 44.977).
+ * used one latitude for its whole data set.
  */
 let referenceLatitude: number | null = null;
 export function setReferenceLatitude(lat: number | null): void {

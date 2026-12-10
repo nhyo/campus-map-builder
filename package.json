@@ -2,7 +2,7 @@
 	"name": "campus-map-builder",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Turns campus GeoJSON into umn-campus-map data format 2.x data sets and generates a static map site.",
+	"description": "Turns campus GeoJSON into portable data format 2.x data sets and generates a static map site.",
 	"license": "MIT",
 	"type": "module",
 	"engines": {

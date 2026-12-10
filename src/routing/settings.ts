@@ -1,5 +1,4 @@
-// Routing settings: project rules, thresholds, estimates and the source layers.
-// Defaults are the settings of umn-campus-map's own build script (DESIGN.md §5.2).
+// Routing settings: project rules, thresholds, estimates and source layers.
 
 import type { ExpressionInput } from '../mapping/expression.ts';
 import type { InputSpec } from '../config/types.ts';

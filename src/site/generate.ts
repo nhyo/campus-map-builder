@@ -8,7 +8,7 @@ import type { Bounds, SiteSettings } from '../config/types.ts';
 
 export const TEMPLATE_DIR = fileURLToPath(new URL('../../templates/site/', import.meta.url));
 
-/** Neutral look: blue-grey and amber. Every key is set, so no UMN colour shows through. */
+/** Neutral look: blue-grey and amber. Every key is set explicitly. */
 export const NEUTRAL_THEME = {
 	primary: '#1f5f8b',
 	onPrimary: '#ffffff',

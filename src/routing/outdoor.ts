@@ -8,9 +8,10 @@ import { matchesWhere } from '../display/build.ts';
 import { coordKey, dist, encodePolyline, latLngId, lineLength, linesOf, mPerDegLng, ringsOf, round, samples, type Coord } from './geometry.ts';
 import type { Network, Rec } from './network.ts';
 import { PROJECT_RULES, type OutdoorSpec } from './settings.ts';
+import { ROUTING_FORMAT } from './format.ts';
 import { isoDate } from './sources.ts';
 
-/** umn-campus-map's OSM snapshot format (scripts/fetch-osm-ways.mjs). */
+/** OSM snapshot format consumed by the routing input adapter. */
 export interface OsmSnapshot {
 	source: string;
 	license: string;
@@ -376,7 +377,7 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 				lng: candidate.point[0],
 				buildingId,
 				buildingName: buildingName ?? undefined,
-				gopherWay: indoor.length > 0,
+				[ROUTING_FORMAT.onNetwork]: indoor.length > 0,
 				name: candidate.name,
 				synthetic: candidate.synthetic,
 				accessible: candidate.accessible,
@@ -459,7 +460,7 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 		entrancesWithoutOutdoorWay: stats.noOutdoorWay,
 		entrancesOutdoorOnly: stats.outdoorOnly,
 		entrancesSynthetic: stats.synthetic,
-		gopherWayBuildingsWithEntrance: buildingsWithEntrance.size
+		[ROUTING_FORMAT.networkBuildingsWithEntrance]: buildingsWithEntrance.size
 	});
 
 	// Output forms of the outdoor network.
@@ -470,7 +471,7 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 		const provenance = { source: 'OpenStreetMap (© OpenStreetMap contributors, ODbL)', sourceUpdatedAt: outdoor.meta.osmBase ?? undefined, convertedAt: net.convertedAt };
 		const highways = [...new Set(outdoorEdges.map((edge) => edge.highway as string))].sort();
 		outdoorNetwork = {
-			format: 'umn-campus-map/outdoor-network@1',
+			format: ROUTING_FORMAT.outdoorNetwork,
 			columns: ['wayId', 'piece', 'fromOsmNodeId', 'toOsmNodeId', 'highwayIndex', 'lengthCentimetres', 'polyline6'],
 			highways,
 			speeds: { walkingMetersPerSecond: e.walkingMetersPerSecond, stairsMetersPerSecond: e.stairsMetersPerSecond },
@@ -540,7 +541,7 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 			id,
 			name: entranceBuildings.get(id) ?? (record?.fields.buildingName as string | undefined) ?? segmentName.get(id) ?? id.replace(/^name:/, ''),
 			site: /^\d\d-/.test(id) ? id.slice(0, 2) : null,
-			gopherWay: net.nodesByBuilding.has(id),
+			[ROUTING_FORMAT.onNetwork]: net.nodesByBuilding.has(id),
 			labelPoint: xs.length ? [round((Math.min(...xs) + Math.max(...xs)) / 2, 6), round((Math.min(...ys) + Math.max(...ys)) / 2, 6)] : null,
 			entranceNodeIds: entranceNodesOf.get(id) ?? [],
 			source: record ? record.provenance.source : net.segments[0]?.sourceName,

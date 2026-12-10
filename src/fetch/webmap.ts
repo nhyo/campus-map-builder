@@ -1,5 +1,5 @@
-// Sketch layers drawn in an ArcGIS Online web map (for UMN: temporary closures, a
-// rectangle and a text label per closure). Their coordinates are Web Mercator.
+// Sketch layers drawn in an ArcGIS Online web map, such as temporary closures
+// represented by a rectangle and a text label. Coordinates are Web Mercator.
 
 import type { Feature, FeatureCollection } from 'geojson';
 import { checkArcgisAnswer } from './arcgis.ts';

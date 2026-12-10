@@ -1,7 +1,7 @@
 // The indoor network: segments, split points, nodes, segment edges, shared line ends,
-// same-building links, elevators, floor transitions and stairs. A generic version of
-// the rules in umn-campus-map's scripts/build-routing-data.mjs; records use the library's
-// in-memory names and are converted to data format 2.x when written.
+// same-building links, elevators, floor transitions and stairs. Records use the
+// routing consumer's in-memory names and are converted to data format 2.x at the
+// output boundary.
 
 import type { Feature } from 'geojson';
 import type { LayerName } from '../config/types.ts';
@@ -25,6 +25,7 @@ import {
 	type Line
 } from './geometry.ts';
 import { PROJECT_RULES, type RoutingSettings, type SourceKind } from './settings.ts';
+import { ROUTING_FORMAT } from './format.ts';
 import { isoDate, type Provenance, type SourceRecord, type Sources } from './sources.ts';
 
 /** A node or edge record (library in-memory names; undefined values are dropped on write). */
@@ -320,7 +321,7 @@ export function buildSegmentGraph(net: Network): void {
 					floor: segment.floor,
 					geometry: { type: 'LineString', coordinates: coords },
 					lengthMeters: round(lineLength(coords), 2),
-					mode: 'gopher-way',
+					mode: ROUTING_FORMAT.networkMode,
 					differentLevel: segment.layer === 'differentLevel',
 					connectionConfidence: 'official',
 					connectionMethod: 'official-line-geometry',
@@ -835,7 +836,7 @@ export function addSegmentAttributes(net: Network): void {
 		const status = open ? 'open' : closed ? 'closed' : 'unknown';
 		net.segmentAttributes.push({
 			segmentId: segment.id,
-			mode: 'gopher-way',
+			mode: ROUTING_FORMAT.networkMode,
 			differentLevel: segment.layer === 'differentLevel',
 			accessible: near.length ? false : 'unknown',
 			accessibilityEvidence,
@@ -1242,7 +1243,7 @@ export function addAccessPoints(net: Network): void {
 				interiorBuildingConnection: triState(record.fields.interiorConnection),
 				requiresCard: 'unknown',
 				openStatus: openState,
-				connectsToGopherWay: nearest ? true : 'unknown',
+				[ROUTING_FORMAT.connectsToNetwork]: nearest ? true : 'unknown',
 				connectedNodeId: nearest?.node.id,
 				connectionConfidence: nearest ? 'inferred' : 'unknown',
 				connectionDistanceMeters: nearest ? round(nearest.d, 2) : undefined,
@@ -1267,13 +1268,13 @@ export function addAccessPoints(net: Network): void {
 				buildingIds: footprints.map((f) => f.buildingId),
 				buildingConfidence: footprints.length ? 'inferred' : 'unknown',
 				floor: 'unknown',
-				gopherWayLevel: level,
+				[ROUTING_FORMAT.networkLevel]: level,
 				type: 'route-connection',
 				name: record.fields.name ?? `Network connection${level ? ` (${level})` : ''}`,
 				accessible: 'unknown',
 				requiresCard: 'unknown',
 				openStatus: openState,
-				connectsToGopherWay: 'unknown',
+				[ROUTING_FORMAT.connectsToNetwork]: 'unknown',
 				connectedNodeId: nearest?.node.id,
 				connectionConfidence: nearest ? 'inferred' : 'unknown',
 				connectionDistanceMeters: nearest ? round(nearest.d, 2) : undefined,

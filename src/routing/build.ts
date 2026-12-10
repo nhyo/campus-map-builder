@@ -1,5 +1,5 @@
-// Routing data build: runs the steps in the order of umn-campus-map's build script,
-// then writes data format 2.x with the library's own name conversion.
+// Routing data build: assembles the configured network, then writes data format
+// 2.x through the installed routing consumer's name conversion.
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -28,6 +28,7 @@ import {
 	type Rec
 } from './network.ts';
 import { connectOutdoor, joinGaps, loadOutdoor } from './outdoor.ts';
+import { ROUTING_FORMAT } from './format.ts';
 import { PROJECT_RULES, SOURCE_KINDS, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
 import { setReferenceLatitude } from './geometry.ts';
 import { readSources, type SourceLayerInfo } from './sources.ts';
@@ -162,7 +163,7 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 		outdoorEdges: outdoorResult.outdoorEdges.length,
 		outdoorEdgesByHighway: count(outdoorResult.outdoorEdges, (e) => e.highway),
 		routingBuildings: outdoorResult.routingBuildings.length,
-		gopherWayBuildings: net.nodesByBuilding.size
+		[ROUTING_FORMAT.networkBuildings]: net.nodesByBuilding.size
 	};
 
 	const manifestSettings = routing.config.manifest ?? {};

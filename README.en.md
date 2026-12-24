@@ -116,6 +116,14 @@ campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
 
 Fetches ArcGIS layers, web-map sketches, and OSM data (ways, entrances and, optionally, building outlines), writing GeoJSON, an OSM snapshot, and `arcgis/index.json`. Each source is written through a temporary file; a failed download does not leave a partial file or replace an existing snapshot.
 
+### `names`
+
+```text
+campus-map-builder names [--write] [--config path]
+```
+
+Sorts out OSM buildings without a name: merges outlines that belong to one building, labels uses such as bicycle parking and the surrounding area, adds the area to shared names, and lists the rest to be confirmed. `--write` saves `sources/names.json` and `sources/names-pending.json` and connects them to the config.
+
 ### `build`
 
 ```text

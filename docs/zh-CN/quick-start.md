@@ -73,16 +73,20 @@ campus-map-builder inspect raw/buildings.geojson --write
   "fetch": {
     "overpass": {
       "area": { "osm": "way/1330709889" },
-      "buildings": true
+      "buildings": true,
+      "places": true
     }
   }
 }
 ```
 
 ```powershell
-campus-map-builder fetch --only osm-buildings
+campus-map-builder fetch --only osm-buildings,osm-places
 campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder names --write
 ```
+
+`names` 整理没有名称的建筑，并把仍要查证的列进 `sources/names-pending.json`，见[配置参考](configuration.md#没有名称的建筑)。
 
 然后直接到第 5 步。数据是否齐全因学校而异，公开时必须署名“© OpenStreetMap contributors”。
 

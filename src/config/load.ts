@@ -386,8 +386,8 @@ export async function loadConfig(path: string, options: LoadOptions = {}): Promi
 	return resolveConfig(await readConfig(path), dirname(resolve(path)), options);
 }
 
-/** The config for `fetch`, which may not have data files or mappings yet. */
-export async function loadFetchConfig(path: string, options: LoadOptions = {}): Promise<Pick<LoadedConfig, 'config' | 'baseDir'>> {
+/** The config for `fetch` and `names`, which may not have data files or mappings yet. */
+export async function loadConfigStructure(path: string, options: LoadOptions = {}): Promise<Pick<LoadedConfig, 'config' | 'baseDir'>> {
 	const baseDir = dirname(resolve(path));
 	return { config: await mergeConfig(await readConfig(path), baseDir, options), baseDir };
 }

@@ -16,7 +16,7 @@
 
 ## 联网搜索
 
-**先查 OpenStreetMap，得到可用的底稿。** 在 openstreetmap.org 或 Nominatim 找到校区边界的编号（`way/数字` 或 `relation/数字`）。有 builder 时，把 `"fetch": { "overpass": { "area": { "osm": "way/数字" }, "buildings": true } }` 写进配置，运行 `fetch`，得到 `sources/osm/buildings.geojson` 和 `sources/osm/ways.json`，不用另写转换脚本。没有 builder 时，用 Overpass 查询边界内的 `building`、`highway`、`entrance` 和 `indoor`。记录各类数量和有名称的建筑比例。有建筑没有名称时，按[补全建筑名称](#补全建筑名称)处理，这是默认步骤，不用等用户提出。然后继续查下表的渠道，寻找更完整或更权威的来源，尤其是 OSM 通常缺少的室内通道、楼层和入口。普通网页搜索没有结果时，直接打开学校官网的访客页和地图页，并在代码托管平台内搜索。
+**先查 OpenStreetMap，得到可用的底稿。** 在 openstreetmap.org 或 Nominatim 找到校区边界的编号（`way/数字` 或 `relation/数字`）。有 builder 时，把 `"fetch": { "overpass": { "area": { "osm": "way/数字" }, "buildings": true, "places": true } }` 写进配置，运行 `fetch`，得到 `sources/osm/` 下的 `buildings.geojson`、`places.geojson` 和 `ways.json`，不用另写转换脚本。没有 builder 时，用 Overpass 查询边界内的 `building`、`highway`、`entrance` 和 `indoor`。记录各类数量和有名称的建筑比例。有建筑没有名称时，按[补全建筑名称](#补全建筑名称)处理，这是默认步骤，不用等用户提出。然后继续查下表的渠道，寻找更完整或更权威的来源，尤其是 OSM 通常缺少的室内通道、楼层和入口。普通网页搜索没有结果时，直接打开学校官网的访客页和地图页，并在代码托管平台内搜索。
 
 用学校的当地语言及英文名称、简称、曾用名、不同校区名和典型建筑名交叉搜索。目标图层分别尝试 `校园地图`、`校园导览`、`楼层平面图`、`无障碍`、`楼宇轮廓`、`校园步道`、`campus map`、`wayfinding`、`floor plan`、`footprint`、`accessibility`、`pedestrian network`、`GeoJSON`、`FeatureServer`、`WFS` 或当地语言里的对应术语。至少覆盖与目标地区和图层相关的渠道，并记录查过但只有展示页面或没有证据的渠道。
 
@@ -53,9 +53,19 @@
 
 OSM 或学校数据里常有一部分建筑没有名称。先分类，再查证，最后写成对照表。不要一上来就逐栋搜索：很多无名轮廓不需要名称。目标是每栋都有结论，而不是每栋都有名称。
 
-### 1. 取得上下文
+### 1. 自动分类
 
-除了建筑轮廓，再用 Overpass 取校区外框内所有带名称的要素，保存为快照。外框按“南、西、北、东”填写：
+有 builder 时运行：
+
+```text
+campus-map-builder fetch --only osm-buildings,osm-places
+campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder names --write
+```
+
+`names` 写出对照表 `sources/names.json` 和待核对清单 `sources/names-pending.json`，并接进配置。不要另写分类脚本。提示没有 `places.geojson` 时，在 `fetch.overpass` 里加 `"places": true` 再抓取。
+
+没有 builder 时，用 Overpass 取校区外框内所有带名称的要素（外框按“南、西、北、东”填写），再按下表自行分类：
 
 ```text
 [out:json][timeout:60][bbox:39.985,116.298,39.999,116.310];
@@ -63,11 +73,7 @@ nwr["name"];
 out body geom;
 ```
 
-里面的机构点位、园区和 `site` 关系是最好的线索，许可也与轮廓相同。
-
-### 2. 自动分类
-
-对每栋无名建筑按顺序判断，命中一条就停：
+分类规则按顺序判断，命中一条就停：
 
 | 顺序 | 判断 | 处理 |
 | --- | --- | --- |
@@ -75,15 +81,15 @@ out body geom;
 | 2 | `amenity` 或 `building` 标签说明是车棚、厕所、温室、凉亭、停车楼等 | 用用途作标注，例如“自行车棚” |
 | 3 | 轮廓里只有一个带名称的点位，且是带 `office` 标签的机构 | 用机构名称。商店、餐厅、银行只是租户，不能当楼名 |
 | 4 | 里面包含别的有名称的建筑 | 可能是裙楼或连廊，放进待核对清单 |
-| 5 | 在某个有名称的园区、住宅区或附属学校里 | 标成“镜春园内建筑（名称待补）”。取最小的园区，排除行政区划、整个校区、水面和绿地 |
+| 5 | 在某个有名称的园区、住宅区或附属学校里 | 标成“镜春园内建筑（名称待补）”。取最小的园区，排除行政区划、整个校区和水面 |
 | 6 | 其余 | 名称留空，放进待核对清单 |
 
-顺带处理已有名称里的问题：
+已有名称也要检查：
 
-- **重名**：几栋同名时加所在园区，例如“荷清苑教师住宅区1号楼”。
-- **过短的名称**：核对 `site` 关系和官方全称，例如把“老馆”补成“图书馆老馆”，否则搜索不到。
+- **重名**：`names` 会加上所在园区，例如“荷清苑教师住宅区1号楼”。它列出的“仍然重名”要人工区分。
+- **过短的名称**：需要人工处理。核对 `site` 关系和官方全称，例如把“老馆”补成“图书馆老馆”，否则搜索不到。
 
-### 3. 查证待核对清单
+### 2. 查证待核对清单
 
 按面积从大到小查，500 平方米以上的逐栋查，小平房和住宅不必逐栋查。来源按下面的顺序：
 
@@ -99,43 +105,26 @@ out body geom;
 - 两个互相独立的来源给出同一个名称，位置也一致。
 - 官方地图标注了这栋楼，且至少两个方向的邻楼与 OSM 一致。
 
-只有一条线索、邻楼对不上或有几个候选时，留在待核对清单里，写明候选和原因。官方地图也没有标注的，记为“官方未标注”，这也是有效结论。不要按编号规律或相邻楼名推测。
+只有一条线索、邻楼对不上或有几个候选时，留在待核对清单里，在交付报告中写明候选和原因。查过来源、官方地图也没有标注的，用 `checked` 记下，这也是有效结论。不要按编号规律或相邻楼名推测。
 
-### 4. 写成对照表并接进配置
+### 3. 写进对照表
 
-不要改动抓取的原始文件，否则重新抓取会丢失补充的内容。把结果写进 `sources/names.json`，每行一栋：
+不要改动抓取的原始文件，否则重新抓取会丢失补充的内容。查实一栋，就在 `sources/names.json` 里加一行（保留已有的行）：
 
 ```json
 [
-  { "osmId": "way/1", "name": "勺园5号甲楼", "status": "confirmed", "evidence": "官方地图标注，东邻和北邻的建筑一致", "source": "https://…" },
-  { "osmId": "way/2", "partOf": "way/3", "status": "part", "evidence": "轮廓在 way/3 内" }
+  { "osmId": "way/1", "status": "confirmed", "name": "勺园5号甲楼", "evidence": "官方地图标注，东邻和北邻的建筑一致", "source": "https://…" },
+  { "osmId": "way/2", "status": "checked", "evidence": "官方地图画了这栋楼，但没有标注名称", "source": "https://…" }
 ]
 ```
 
-`status` 用 `confirmed`、`part`、`function`、`occupant`、`area` 或 `qualified`（加了园区的重名）。`confirmed` 必须有 `evidence` 和 `source`。在配置里这样使用，补充的名称优先，没有时用原来的名称：
+`confirmed` 必须有 `evidence` 和 `source`。原来有名称但需要改成全称的建筑也这样写。然后再运行一次 `names --write`：`confirmed` 和 `checked` 会保留，其余重新计算，待核对清单随之更新。最后运行 `build` 和 `validate`。报告里的 `fallback-rule-used` 提示是正常的，表示没有补充的建筑用了原来的名称。
 
-```json
-{
-  "lookups": {
-    "names": { "file": "sources/names.json", "key": "osmId", "value": "name" },
-    "partOf": { "file": "sources/names.json", "key": "osmId", "value": "partOf" }
-  },
-  "layers": {
-    "buildings": {
-      "fields": {
-        "buildingId": { "firstOf": [{ "field": "osmId", "lookup": "partOf" }, { "field": "osmId" }] },
-        "buildingName": { "firstOf": [{ "field": "osmId", "lookup": "names" }, { "field": "name" }] }
-      }
-    }
-  }
-}
-```
+其他 `status`（`part`、`function`、`occupant`、`area`、`qualified`）由命令生成，不要手工修改，含义见[配置参考](docs/zh-CN/configuration.md#没有名称的建筑)。
 
-重新运行 `build` 和 `validate`。报告里的 `fallback-rule-used` 提示是正常的，表示没有补充的建筑用了原来的名称。
+### 4. 验收
 
-### 5. 验收
-
-- 每栋无名建筑都有 `status` 或列在 `sources/pending.json`，数量加起来与补全前一致。
+- 每栋无名建筑都有 `status` 或列在 `sources/names-pending.json`，数量加起来与补全前一致。
 - 抽查至少 5 条 `confirmed`，在地图上核对位置和邻楼。
 - 搜索图书馆、主楼、食堂等常用名称，确认能找到。
 - 报告补全前后的数量，把正式名称、用途标注、园区标注和仍然无名的分开写，不要把“名称待补”算作已补全。

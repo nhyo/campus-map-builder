@@ -1220,6 +1220,23 @@
 									}
 								}
 							]
+						},
+						"places": {
+							"oneOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"path": {
+											"type": "string",
+											"minLength": 1
+										}
+									}
+								}
+							]
 						}
 					}
 				}

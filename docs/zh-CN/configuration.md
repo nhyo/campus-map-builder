@@ -289,7 +289,8 @@
       "area": {
         "osm": "relation/13555568"
       },
-      "buildings": true
+      "buildings": true,
+      "places": true
     }
   }
 }
@@ -303,12 +304,46 @@
 |---|---|
 | `area` | 范围，三选一：`{ "osm": "way/123" }` 或 `{ "osm": "relation/123" }`（校区在 OSM 里的边界）、`{ "bbox": [南, 西, 北, 东] }`、`{ "polygon": [[纬度, 经度], …] }` |
 | `buildings` | `true` 时把建筑轮廓写进 `osm/buildings.geojson`；用 `{ "path": "…" }` 换位置 |
+| `places` | `true` 时把有名称的园区、机构等写进 `osm/places.geojson`，供 `names` 命令使用；用 `{ "path": "…" }` 换位置 |
 | `path` | 道路和入口快照的位置，默认 `osm/ways.json` |
 
 - 查校区编号：在 [openstreetmap.org](https://www.openstreetmap.org/) 搜学校，打开校区边界，网址末尾就是 `way/数字` 或 `relation/数字`。
 - 建筑保留 OSM 的全部标签，另加唯一的 `osmId`。一半以上的轮廓点在范围内才收录。轮廓不闭合的建筑不收录，编号列在文件的 `source.skipped`。
 - 只要建筑时用 `fetch --only osm-buildings`。
 - OSM 数据按 ODbL 发布，公开时必须署名“© OpenStreetMap contributors”。
+
+### 没有名称的建筑
+
+`campus-map-builder names` 把 OSM 里没有名称的建筑分类，`--write` 写出两个文件并接进配置：
+
+- `sources/names.json`：对照表。补充的名称优先于数据里的名称，`partOf` 把轮廓归并到所属的楼。
+- `sources/names-pending.json`：待核对清单，按面积从大到小排列，附位置和线索。
+
+| `status` | 含义 |
+|---|---|
+| `confirmed` | 人工查实。自己添加，要写 `evidence` 和 `source` |
+| `checked` | 查过但没有找到名称，例如官方地图也没有标注。自己添加，在 `evidence` 里写明查了什么 |
+| `part` | 八成以上在另一栋有名称的楼里，归并过去 |
+| `function` | 只标用途，例如“自行车棚” |
+| `occupant` | 楼内唯一有名称的地点是一家机构，用它的名称 |
+| `area` | 只知道在哪个园区，标成“……内建筑（名称待补）” |
+| `qualified` | 与别的楼重名，加上了所在园区 |
+
+查实一栋后，在 `names.json` 里加一行：
+
+```text
+[
+  {
+    "osmId": "way/123",
+    "status": "confirmed",
+    "name": "科学楼",
+    "evidence": "官方地图标注，东侧和北侧的邻楼一致",
+    "source": "https://www.example.edu/map"
+  }
+]
+```
+
+再次运行 `names --write` 会保留 `confirmed` 和 `checked`，其余重新计算。标注的语言跟随 `--lang`。
 
 ## 网站
 

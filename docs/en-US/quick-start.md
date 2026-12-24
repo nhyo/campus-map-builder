@@ -73,16 +73,20 @@ Search for the school on [openstreetmap.org](https://www.openstreetmap.org/), op
   "fetch": {
     "overpass": {
       "area": { "osm": "way/1330709889" },
-      "buildings": true
+      "buildings": true,
+      "places": true
     }
   }
 }
 ```
 
 ```powershell
-campus-map-builder fetch --only osm-buildings
+campus-map-builder fetch --only osm-buildings,osm-places
 campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder names --write
 ```
+
+`names` sorts out buildings without a name and lists those still to be confirmed in `sources/names-pending.json`; see the [configuration reference](configuration.md#buildings-without-a-name).
 
 Then go on to step 5. How complete the data is differs from school to school, and a public map must credit "© OpenStreetMap contributors".
 

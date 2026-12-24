@@ -289,7 +289,8 @@ Fields each source can map:
       "area": {
         "osm": "relation/13555568"
       },
-      "buildings": true
+      "buildings": true,
+      "places": true
     }
   }
 }
@@ -303,12 +304,46 @@ Main options of `overpass`:
 |---|---|
 | `area` | One of `{ "osm": "way/123" }` or `{ "osm": "relation/123" }` (the campus outline in OSM), `{ "bbox": [south, west, north, east] }`, `{ "polygon": [[lat, lng], …] }` |
 | `buildings` | `true` writes building outlines to `osm/buildings.geojson`; `{ "path": "…" }` changes the place |
+| `places` | `true` writes named areas, offices and other places to `osm/places.geojson` for the `names` command; `{ "path": "…" }` changes the place |
 | `path` | Snapshot of ways and entrances, `osm/ways.json` by default |
 
 - To find the campus id, search for the school on [openstreetmap.org](https://www.openstreetmap.org/) and open the campus outline. The address ends in `way/number` or `relation/number`.
 - Buildings keep all their OSM tags and get a unique `osmId`. A building is included when more than half of its outline points are inside the area. Buildings whose outline is not closed are left out and listed in the file's `source.skipped`.
 - For buildings only, use `fetch --only osm-buildings`.
 - OSM data is under the ODbL: a public map must credit "© OpenStreetMap contributors".
+
+### Buildings without a name
+
+`campus-map-builder names` sorts out the OSM buildings that have no name. `--write` saves two files and connects them to the config:
+
+- `sources/names.json`: the name table. Its names come before those in the data, and `partOf` merges an outline into the building it belongs to.
+- `sources/names-pending.json`: buildings still to be confirmed, largest first, with position and clues.
+
+| `status` | Meaning |
+|---|---|
+| `confirmed` | Checked by a person. You add these, with `evidence` and `source` |
+| `checked` | Looked up without finding a name, for example no label on the official map either. You add these; say in `evidence` what you checked |
+| `part` | At least 80% inside a named building, merged into it |
+| `function` | Labelled by use only, for example "Bicycle parking" |
+| `occupant` | The only named place inside is an office, whose name is used |
+| `area` | Only the surrounding area is known: "Building in … (name unknown)" |
+| `qualified` | Shares its name with other buildings, so the area was added |
+
+When you have confirmed a building, add a row to `names.json`:
+
+```text
+[
+  {
+    "osmId": "way/123",
+    "status": "confirmed",
+    "name": "Science Building",
+    "evidence": "labelled on the official map; the neighbours to the east and north match",
+    "source": "https://www.example.edu/map"
+  }
+]
+```
+
+Running `names --write` again keeps `confirmed` and `checked` rows and works out the others afresh. Labels are in the language of `--lang`.
 
 ## Site
 

@@ -36,6 +36,8 @@ export interface OverpassSpec {
 	area: { bbox: [number, number, number, number] } | { polygon: [number, number][] } | { osm: string };
 	/** Also download building outlines, to osm/buildings.geojson or the given path. */
 	buildings?: boolean | { path?: string };
+	/** Also download named places (clues for `names`), to osm/places.geojson or the given path. */
+	places?: boolean | { path?: string };
 	excludeHighway?: string[];
 	/** Node keys to keep as entrances (default ["entrance"]). */
 	nodes?: string[];

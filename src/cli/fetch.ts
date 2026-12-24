@@ -1,6 +1,7 @@
 import { relative, resolve } from 'node:path';
-import { loadFetchConfig } from '../config/load.ts';
+import { loadConfigStructure } from '../config/load.ts';
 import { buildingsQuery } from '../fetch/osm-buildings.ts';
+import { placesQuery } from '../fetch/osm-places.ts';
 import { areaFilters, outlineQuery, overpassQuery } from '../fetch/overpass.ts';
 import { osmNames, runFetch, sourceNames } from '../fetch/run.ts';
 import { both } from '../text.ts';
@@ -12,7 +13,7 @@ import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
  */
 export async function runFetchCommand(options: CommonOptions, extra: { out?: string; only?: string; dryRun?: boolean }): Promise<number> {
 	const L = options.lang;
-	const loaded = await loadFetchConfig(options.config, { vars: options.vars });
+	const loaded = await loadConfigStructure(options.config, { vars: options.vars });
 	const config = loaded.config.fetch;
 	if (!config) throw new UsageError(both('配置里没有 fetch 一节（要抓取的数据源）。', 'The config has no fetch section (sources to download).'));
 	const outDir = resolve(loaded.baseDir, extra.out ?? 'sources');
@@ -42,7 +43,7 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 		}
 		if (config.overpass) {
 			const { area, endpoint } = config.overpass;
-			const { ways, buildings } = osmNames(config.overpass);
+			const { ways, buildings, places } = osmNames(config.overpass);
 			// The outline of an OSM area is not known yet: show the query that gets it and a stand-in.
 			const filters = 'osm' in area ? [`(poly:"<${area.osm}>")`] : areaFilters(area);
 			const show = (name: string, query: string) => {
@@ -53,6 +54,7 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 			};
 			show(ways, overpassQuery(config.overpass, filters));
 			if (buildings) show(buildings, buildingsQuery(filters));
+			if (places) show(places, placesQuery(filters));
 		}
 		return EXIT.ok;
 	}

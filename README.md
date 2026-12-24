@@ -116,6 +116,14 @@ campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
 
 抓取 ArcGIS 图层、网页地图草图和 OSM 数据（道路、入口，以及可选的建筑轮廓），输出 GeoJSON、OSM 快照以及 `arcgis/index.json`。每个源先写入临时文件；失败时不会留下半个文件，也不会替换已有的旧快照。
 
+### `names`
+
+```text
+campus-map-builder names [--write] [--config path]
+```
+
+整理没有名称的 OSM 建筑：归并属于同一栋楼的轮廓，标出车棚、厕所等用途和所在园区，给重名的楼加上园区，其余列成待核对清单。`--write` 写出 `sources/names.json` 和 `sources/names-pending.json`，并接进配置。
+
 ### `build`
 
 ```text

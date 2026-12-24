@@ -5,17 +5,32 @@ import type { HttpOptions } from './http.ts';
 import { insidePolygons, polygonsOf, type OsmGeomElement, type Polygons, type Position } from './osm-geometry.ts';
 import { OVERPASS_ENDPOINT, areaBox, areaFilters, areaPolygons, requestOverpass, type OverpassAnswer, type OverpassSpec, type ResolvedArea } from './overpass.ts';
 
+/** Where a file comes from (a GeoJSON foreign member). */
+export interface OsmSource {
+	source: string;
+	license: string;
+	endpoint: string;
+	area?: string;
+	bbox: [number, number, number, number];
+	osmBase: string | null;
+	retrievedAt: string;
+}
+
+export function sourceOf(data: OverpassAnswer<unknown>, spec: Pick<OverpassSpec, 'endpoint'>, area: ResolvedArea, retrievedAt: string): OsmSource {
+	return {
+		source: 'OpenStreetMap (Overpass API)',
+		license: 'ODbL 1.0, © OpenStreetMap contributors',
+		endpoint: spec.endpoint ?? OVERPASS_ENDPOINT,
+		...('osm' in area ? { area: area.osm } : {}),
+		bbox: areaBox(area),
+		osmBase: data.osm3s?.timestamp_osm_base ?? null,
+		retrievedAt
+	};
+}
+
 export interface OsmBuildings {
 	type: 'FeatureCollection';
-	/** Where the file comes from (a GeoJSON foreign member). */
-	source: {
-		source: string;
-		license: string;
-		endpoint: string;
-		area?: string;
-		bbox: [number, number, number, number];
-		osmBase: string | null;
-		retrievedAt: string;
+	source: OsmSource & {
 		/** Elements tagged as a building whose outline is not a closed area. */
 		skipped: string[];
 	};
@@ -70,16 +85,7 @@ export function buildingsFromOverpass(data: OverpassAnswer<OsmGeomElement>, spec
 	}
 	return {
 		type: 'FeatureCollection',
-		source: {
-			source: 'OpenStreetMap (Overpass API)',
-			license: 'ODbL 1.0, © OpenStreetMap contributors',
-			endpoint: spec.endpoint ?? OVERPASS_ENDPOINT,
-			...('osm' in area ? { area: area.osm } : {}),
-			bbox: areaBox(area),
-			osmBase: data.osm3s?.timestamp_osm_base ?? null,
-			retrievedAt,
-			skipped
-		},
+		source: { ...sourceOf(data, spec, area, retrievedAt), skipped },
 		features
 	};
 }

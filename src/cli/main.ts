@@ -4,6 +4,7 @@
 //   init      write a starter config
 //   inspect   show the fields of GeoJSON files and draft their mapping
 //   fetch     download the configured sources
+//   names     sort out buildings without a name
 //   build     display data, routing data and report
 //   validate  JSON Schemas + validateRouteData on a finished data set
 //   site      generate the SvelteKit site (optionally build it)
@@ -20,6 +21,7 @@ import { runFetchCommand } from './fetch.ts';
 import { runCompare } from './compare.ts';
 import { runInit } from './init.ts';
 import { runInspect } from './inspect.ts';
+import { runNames } from './names.ts';
 import type { Lang } from '../report/issues.ts';
 import { both, closest, type Bilingual } from '../text.ts';
 import { EXIT, UsageError, type CommonOptions } from './common.ts';
@@ -31,6 +33,7 @@ const USAGE: Bilingual = both(
   init [目录]           新建 campus-map.config.json（--preset、--name）
   inspect <文件...>     查看 GeoJSON 的字段并起草映射（--layer、--write）
   fetch                 抓取配置 fetch 一节列出的数据源
+  names                 整理没有名称的 OSM 建筑（--write）
   build                 生成数据和报告
   validate              用 JSON Schema 和 validateRouteData 检查数据
   site                  生成静态地图网站（加 --build 同时构建）
@@ -51,6 +54,7 @@ const USAGE: Bilingual = both(
   fetch     --out <目录>           输出目录（默认配置旁边的 sources/）
             --only a,b             只抓这些数据源
             --dry-run              只列出要抓取的内容
+  names     --write                写出 sources/names.json 和 names-pending.json，并接进配置
   build     --display-only         只生成显示数据
   validate  --data <目录>          数据目录（默认用配置的输出目录）
             --bounds 南,西,北,东   坐标范围（默认取数据范围外扩 300 米）
@@ -68,6 +72,7 @@ Commands:
   init [dir]            Create campus-map.config.json (--preset, --name)
   inspect <file...>     Show the fields of GeoJSON files and draft their mapping (--layer, --write)
   fetch                 Download the sources in the config's fetch section
+  names                 Sort out OSM buildings without a name (--write)
   build                 Build the data set and its report
   validate              Check a data set with the JSON Schemas and validateRouteData
   site                  Generate the static map site (add --build to build it)
@@ -88,6 +93,7 @@ Options per command:
   fetch     --out <dir>            Output folder (default: sources/ next to the config)
             --only a,b             Only these sources
             --dry-run              List what would be downloaded
+  names     --write                Save sources/names.json and names-pending.json, and connect the config
   build     --display-only         Display data only
   validate  --data <dir>           Data set folder (default: the config's output)
             --bounds s,w,n,e       Coordinate box (default: data extent + 300 m)
@@ -101,7 +107,7 @@ Exit codes: 0 ok, 1 the data has errors, 2 configuration or usage error, 3 inter
 `
 );
 
-const COMMANDS = ['init', 'inspect', 'fetch', 'build', 'validate', 'site', 'compare'];
+const COMMANDS = ['init', 'inspect', 'fetch', 'names', 'build', 'validate', 'site', 'compare'];
 
 function parseVars(values: string[] | undefined): Record<string, string> {
 	const vars: Record<string, string> = {};
@@ -156,6 +162,8 @@ async function main(argv: string[]): Promise<number> {
 			return runInit(common, positionals[1], { preset: values.preset, name: values.name });
 		case 'inspect':
 			return runInspect(common, positionals.slice(1), { layer: values.layer, write: values.write });
+		case 'names':
+			return runNames(common, { write: values.write });
 		case 'build':
 			return runBuild(common, { displayOnly: values['display-only'] });
 		case 'validate':

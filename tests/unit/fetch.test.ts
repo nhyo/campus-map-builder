@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fetchArcgisLayer } from '../../src/fetch/arcgis.ts';
 import { requestJson } from '../../src/fetch/http.ts';
-import { ConfigError, loadConfig, loadFetchConfig } from '../../src/config/load.ts';
+import { ConfigError, loadConfig, loadConfigStructure } from '../../src/config/load.ts';
 import { buildingsFromOverpass, buildingsQuery } from '../../src/fetch/osm-buildings.ts';
 import { polygonsOf } from '../../src/fetch/osm-geometry.ts';
 import { areaFilters, overpassQuery, snapshotFromOverpass } from '../../src/fetch/overpass.ts';
@@ -270,10 +270,10 @@ describe('fetch into a folder', () => {
 	it('accepts a config that has no data files yet', async () => {
 		const path = join(dir, 'new.config.json');
 		await writeFile(path, JSON.stringify({ network: { name: 'New' }, inputs: {}, fetch: { overpass: { area: { osm: 'way/1' }, buildings: true } } }));
-		assert.equal((await loadFetchConfig(path)).config.fetch?.overpass?.buildings, true);
+		assert.equal((await loadConfigStructure(path)).config.fetch?.overpass?.buildings, true);
 		await assert.rejects(loadConfig(path), ConfigError);
 		await writeFile(path, JSON.stringify({ network: { name: 'New' }, inputs: {}, fetch: { overpass: { area: { osm: 'node/1' } } } }));
-		await assert.rejects(loadFetchConfig(path), ConfigError, 'the structure is still checked');
+		await assert.rejects(loadConfigStructure(path), ConfigError, 'the structure is still checked');
 	});
 	it('downloads the campus outline once, then ways and buildings', async () => {
 		const corner = (lat: number, lon: number) => ({ lat, lon });

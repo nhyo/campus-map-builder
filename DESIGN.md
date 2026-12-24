@@ -209,12 +209,12 @@ my-campus/
   },
   "webMapSketches": [ { "name": "GW_WEBMAP_CLOSURES", "item": "7171…", "titleMatches": "closure", "title": "…" } ],
   "overpass": { "area": { "bbox": [s, w, n, e] } | { "polygon": [[lat, lng], …] } | { "osm": "way/…" | "relation/…" },
-                "buildings": true | { "path": "osm/buildings.geojson" },
+                "buildings": true | { "path": "osm/buildings.geojson" }, "places": true | { "path": "osm/places.geojson" },
                 "excludeHighway": […], "nodes": ["entrance"], "keepWayTags": […], "keepNodeTags": […], "path": "osm/ways.json" }
 }
 ```
 
-- 输出：`<out>/arcgis/<名称>.geojson`（原样）、`<out>/arcgis/index.json`（每层的地址、筛选、字段、要素数、官方编辑时间；格式与库的相同）、`<out>/osm/ways.json`（与库的 OSM 快照格式相同）、`<out>/osm/buildings.geojson`（开了 `buildings` 才有：建筑面、全部标签和 `osmId`；来源写在 `source`，一半以上的轮廓点在范围内才收录，不闭合的列进 `source.skipped`）。`area.osm` 先下载这个要素的边界再查询。`--only` 只抓指定的源并合并进已有的 index.json；文件先写临时文件再改名，失败的源保留旧文件。
+- 输出：`<out>/arcgis/<名称>.geojson`（原样）、`<out>/arcgis/index.json`（每层的地址、筛选、字段、要素数、官方编辑时间；格式与库的相同）、`<out>/osm/ways.json`（与库的 OSM 快照格式相同）、`<out>/osm/buildings.geojson`（开了 `buildings` 才有：建筑面、全部标签和 `osmId`；来源写在 `source`，一半以上的轮廓点在范围内才收录，不闭合的列进 `source.skipped`）。开了 `places` 时另存 `<out>/osm/places.geojson`（有名称的点位和园区，供 `names` 使用）。`area.osm` 先下载这个要素的边界再查询。`--only` 只抓指定的源并合并进已有的 index.json；文件先写临时文件再改名，失败的源保留旧文件。
 - 请求：每个请求有超时；网络错误、超时、HTTP 429 和 5xx 重试 3 次，等待时间逐次加倍（Overpass 从 15 秒起）；ArcGIS 放在 HTTP 200 正文里的错误、非 JSON 的回答不重试。错误信息写明数据源名、URL 和原因。
 - 生成数据时，输入文件旁边有 index.json 就读它：来源的 URL、标题、筛选条件、官方编辑时间（要素没有自己的编辑时间时用它）、抓取时间，以及 `manifest.sources` 的顺序。配置里写明的值优先。
 - 许可：抓下来的数据有各自的条款（UMN 数据没有写明许可），不提交进本项目；测试和验收写到系统临时目录。
@@ -372,6 +372,7 @@ my-campus/
 campus-map-builder init [dir] [--preset umn] [--name "<网络名称>"]
     生成 campus-map.config.json 骨架（有 --preset 时只写覆盖部分）
 campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
+campus-map-builder names [--write] [--config path]
     列出字段、类型、非空比例、示例值，猜测图层和编码模式（例如 "01-165-04" 形式），
     输出映射草稿和每条的依据，并检查各图层的 buildingId 是否一致；加 --write 时把草稿写进配置
     （写到 layers.<图层>.fields，只补空缺，不覆盖已有的映射，并列出改动）。没有依据的映射留空，不猜。

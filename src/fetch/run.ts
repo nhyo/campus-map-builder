@@ -4,6 +4,7 @@
 //   <out>/arcgis/index.json      what was fetched: URL, filter, count, fields, edit dates
 //   <out>/osm/ways.json          OpenStreetMap ways and entrances
 //   <out>/osm/buildings.geojson  OpenStreetMap building outlines (overpass.buildings)
+//   <out>/osm/places.geojson     named places around them (overpass.places)
 // Nothing is interpreted. With `only`, the other entries of index.json are kept.
 
 import { existsSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { fetchArcgisLayer, type ArcgisLayerSpec } from './arcgis.ts';
 import type { HttpOptions } from './http.ts';
 import { fetchOsmBuildings } from './osm-buildings.ts';
+import { fetchOsmPlaces } from './osm-places.ts';
 import { fetchOverpass, resolveArea, type OverpassSpec, type ResolvedArea } from './overpass.ts';
 import { fetchWebMapSketches, type WebMapSketchSpec } from './webmap.ts';
 
@@ -35,10 +37,10 @@ export interface ArcgisIndex {
 
 export const OSM_NAME = 'osm';
 
-/** Source names of the OpenStreetMap downloads: the ways, and the building outlines if wanted. */
-export function osmNames(overpass: NonNullable<FetchConfig['overpass']>): { ways: string; buildings: string | null } {
+/** Source names of the OpenStreetMap downloads: the ways, and buildings and places if wanted. */
+export function osmNames(overpass: NonNullable<FetchConfig['overpass']>): { ways: string; buildings: string | null; places: string | null } {
 	const ways = overpass.name ?? OSM_NAME;
-	return { ways, buildings: overpass.buildings ? `${ways}-buildings` : null };
+	return { ways, buildings: overpass.buildings ? `${ways}-buildings` : null, places: overpass.places ? `${ways}-places` : null };
 }
 
 /** Every source name the config lists, in order. */
@@ -120,7 +122,7 @@ export async function runFetch(
 	}
 	if (config.overpass) {
 		const spec = config.overpass;
-		const { ways, buildings } = osmNames(spec);
+		const { ways, buildings, places } = osmNames(spec);
 		// The campus outline is downloaded once, by whichever source comes first.
 		let area: ResolvedArea | undefined;
 		const osm = async (name: string, download: (area: ResolvedArea) => Promise<{ path: string; count: number; data: unknown }>) => {
@@ -144,6 +146,13 @@ export async function runFetch(
 				const data = await fetchOsmBuildings(spec, where, retrievedAt, http(buildings));
 				const path = typeof spec.buildings === 'object' ? spec.buildings.path : undefined;
 				return { path: path ?? join('osm', 'buildings.geojson'), count: data.features.length, data };
+			});
+		}
+		if (places && wanted(places)) {
+			await osm(places, async (where) => {
+				const data = await fetchOsmPlaces(spec, where, retrievedAt, http(places));
+				const path = typeof spec.places === 'object' ? spec.places.path : undefined;
+				return { path: path ?? join('osm', 'places.geojson'), count: data.features.length, data };
 			});
 		}
 	}

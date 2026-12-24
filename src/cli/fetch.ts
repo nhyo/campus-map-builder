@@ -1,5 +1,5 @@
 import { relative, resolve } from 'node:path';
-import { loadConfig } from '../config/load.ts';
+import { loadFetchConfig } from '../config/load.ts';
 import { buildingsQuery } from '../fetch/osm-buildings.ts';
 import { areaFilters, outlineQuery, overpassQuery } from '../fetch/overpass.ts';
 import { osmNames, runFetch, sourceNames } from '../fetch/run.ts';
@@ -12,7 +12,7 @@ import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
  */
 export async function runFetchCommand(options: CommonOptions, extra: { out?: string; only?: string; dryRun?: boolean }): Promise<number> {
 	const L = options.lang;
-	const loaded = await loadConfig(options.config, { vars: options.vars });
+	const loaded = await loadFetchConfig(options.config, { vars: options.vars });
 	const config = loaded.config.fetch;
 	if (!config) throw new UsageError(both('配置里没有 fetch 一节（要抓取的数据源）。', 'The config has no fetch section (sources to download).'));
 	const outDir = resolve(loaded.baseDir, extra.out ?? 'sources');

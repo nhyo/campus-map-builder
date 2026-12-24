@@ -268,7 +268,11 @@ async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, u
 }
 
 /** Turns a raw config object (already parsed) into a loaded config. */
-export async function resolveConfig(raw: unknown, baseDir: string, options: LoadOptions = {}): Promise<LoadedConfig> {
+/**
+ * Preset, paths and structure only. `fetch` needs no more: it runs before there are any
+ * data files to list in `inputs` or to map.
+ */
+async function mergeConfig(raw: unknown, baseDir: string, options: LoadOptions): Promise<BuilderConfig> {
 	if (!isPlainObject(raw)) throw new ConfigError([both('配置必须是一个 JSON 对象', 'the configuration must be a JSON object')]);
 	let merged: Record<string, unknown> = raw;
 	if (typeof raw.preset === 'string') merged = deepMerge(await readPreset(raw.preset), raw);
@@ -278,7 +282,12 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 	const config = resolveFiles(merged, baseDir, vars, '', problems) as BuilderConfig;
 	problems.push(...(await structureProblems(config)));
 	if (problems.length) throw new ConfigError(problems);
+	return config;
+}
 
+export async function resolveConfig(raw: unknown, baseDir: string, options: LoadOptions = {}): Promise<LoadedConfig> {
+	const config = await mergeConfig(raw, baseDir, options);
+	const problems: Bilingual[] = [];
 	const layers = LAYERS.filter((layer) => (config.inputs?.[layer]?.length ?? 0) > 0);
 	if (!layers.includes('buildings') && !layers.includes('routes')) {
 		problems.push(
@@ -358,10 +367,9 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 	};
 }
 
-export async function loadConfig(path: string, options: LoadOptions = {}): Promise<LoadedConfig> {
-	let raw: unknown;
+async function readConfig(path: string): Promise<unknown> {
 	try {
-		raw = await readJsonFile(path);
+		return await readJsonFile(path);
 	} catch (error) {
 		const reason = readFailure(error);
 		const missing = error instanceof JsonFileError && error.kind === 'missing';
@@ -372,5 +380,14 @@ export async function loadConfig(path: string, options: LoadOptions = {}): Promi
 			)
 		]);
 	}
-	return resolveConfig(raw, dirname(resolve(path)), options);
+}
+
+export async function loadConfig(path: string, options: LoadOptions = {}): Promise<LoadedConfig> {
+	return resolveConfig(await readConfig(path), dirname(resolve(path)), options);
+}
+
+/** The config for `fetch`, which may not have data files or mappings yet. */
+export async function loadFetchConfig(path: string, options: LoadOptions = {}): Promise<Pick<LoadedConfig, 'config' | 'baseDir'>> {
+	const baseDir = dirname(resolve(path));
+	return { config: await mergeConfig(await readConfig(path), baseDir, options), baseDir };
 }

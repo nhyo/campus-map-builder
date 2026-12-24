@@ -46,7 +46,7 @@ const row = (result: ReturnType<typeof run>, id: string) => result.rows.find((r)
 describe('completeNames', () => {
 	it('gives every unnamed building one class', () => {
 		const result = run();
-		assert.deepEqual(result.counts, { buildings: 10, unnamed: 6, confirmed: 0, checked: 0, part: 1, function: 1, occupant: 1, area: 1, open: 2, qualified: 1 });
+		assert.deepEqual(result.counts, { buildings: 10, unnamed: 6, confirmed: 0, checked: 0, part: 1, function: 1, address: 0, occupant: 1, area: 1, open: 2, qualified: 1 });
 		assert.equal(row(result, 'way/2')!.partOf, 'way/1');
 		assert.equal(row(result, 'way/3')!.name, 'Bicycle parking');
 		assert.equal(row(result, 'way/4')!.name, 'Institute');
@@ -74,6 +74,33 @@ describe('completeNames', () => {
 		assert.deepEqual(again.pending.map((p) => p.osmId), ['way/5', 'way/6']);
 		assert.equal(again.warnings.length, 2, 'not in the data, and no evidence');
 		assert.deepEqual(run(again.rows).rows, again.rows, 'running it twice changes nothing');
+	});
+});
+
+describe('addresses, shared names and grandstands', () => {
+	const classify = (list: NamedFeature[]) => completeNames(list, places, [], 'en');
+	it('names a building by its neighbourhood and block number', () => {
+		const result = classify([
+			box('way/20', 0, 0, 4, 4, { 'addr:neighbourhood': '东中区', 'addr:unit': '24栋' }),
+			box('way/21', 10, 0, 4, 4, { 'addr:neighbourhood': '东中区', 'addr:unit': '24栋' }),
+			box('way/22', 20, 0, 4, 4, { 'addr:place': 'North Village', 'addr:housenumber': '7' }),
+			box('way/23', 60, 0, 4, 4, { 'addr:housename': 'Lake House' }),
+			box('way/24', 70, 0, 4, 4, { 'addr:street': 'Main Street', 'addr:housenumber': '299' }),
+			box('way/25', 80, 0, 4, 4, { 'addr:neighbourhood': '东中区' })
+		]);
+		assert.deepEqual(['way/20', 'way/22', 'way/23', 'way/24', 'way/25'].map((id) => row(result, id)?.name), ['东中区24栋', 'North Village 7', 'Lake House', undefined, undefined]);
+		assert.equal(result.counts.address, 4);
+		assert.deepEqual(result.pending.map((p) => p.osmId).sort(), ['way/24', 'way/25']);
+		assert.deepEqual(result.sameName, [{ name: '东中区24栋', count: 2 }]);
+	});
+	it('does not add an area that all buildings of a name share', () => {
+		const result = classify([box('way/30', 101, 1, 2, 2, { name: 'House 17' }), box('way/31', 105, 1, 2, 2, { name: 'House 17' }), ...buildings.slice(0, 5)]);
+		assert.equal(result.counts.qualified, 0);
+		assert.deepEqual(result.sameName, [{ name: 'House 17', count: 2 }]);
+	});
+	it('labels a grandstand', () => {
+		const result = classify([box('way/40', 0, 0, 9, 4, { building: 'grandstand' })]);
+		assert.deepEqual([row(result, 'way/40')?.name, result.pending], ['Grandstand', []]);
 	});
 });
 

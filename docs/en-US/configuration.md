@@ -325,9 +325,10 @@ Main options of `overpass`:
 | `checked` | Looked up without finding a name, for example no label on the official map either. You add these; say in `evidence` what you checked |
 | `part` | At least 80% inside a named building, merged into it |
 | `function` | Labelled by use only, for example "Bicycle parking" |
+| `address` | The OSM address has a house name, or a neighbourhood with a block number. A street address alone is not used |
 | `occupant` | The only named place inside is an office, whose name is used |
 | `area` | Only the surrounding area is known: "Building in … (name unknown)" |
-| `qualified` | Shares its name with other buildings, so the area was added |
+| `qualified` | Shares its name with buildings in other areas, so the area was added. Names shared within one area are only reported |
 
 When you have confirmed a building, add a row to `names.json`:
 

@@ -17,7 +17,7 @@ export interface NamedFeature {
  * People write `confirmed` rows, and `checked` ones for buildings they looked up without
  * finding a name; both are kept. The others are worked out each time.
  */
-export const AUTOMATIC = ['part', 'function', 'occupant', 'area', 'qualified'] as const;
+export const AUTOMATIC = ['part', 'function', 'address', 'occupant', 'area', 'qualified'] as const;
 export type NameStatus = 'confirmed' | 'checked' | (typeof AUTOMATIC)[number];
 
 export interface NameRow {
@@ -45,7 +45,7 @@ export interface PendingRow {
 export interface NamesResult {
 	rows: NameRow[];
 	pending: PendingRow[];
-	counts: { buildings: number; unnamed: number; confirmed: number; checked: number; part: number; function: number; occupant: number; area: number; open: number; qualified: number };
+	counts: { buildings: number; unnamed: number; confirmed: number; checked: number; part: number; function: number; address: number; occupant: number; area: number; open: number; qualified: number };
 	/** Names that several buildings still share. */
 	sameName: { name: string; count: number }[];
 	warnings: Bilingual[];
@@ -63,7 +63,8 @@ const FUNCTIONS: Record<string, Bilingual> = {
 	garage: both('车库', 'Garage'),
 	garages: both('车库', 'Garages'),
 	shed: both('棚屋', 'Shed'),
-	carport: both('车棚', 'Carport')
+	carport: both('车棚', 'Carport'),
+	grandstand: both('看台', 'Grandstand')
 };
 /** Tags of an area that can say where a building is. */
 const AREA_TAGS = ['leisure', 'landuse', 'place', 'amenity', 'tourism', 'historic'];
@@ -105,6 +106,22 @@ function share(a: Shape, b: Shape): number {
 	return a.grid.filter((p) => insidePolygon(p, b.geometry)).length / a.grid.length;
 }
 
+/**
+ * The building's own address: its house name, or a neighbourhood with a block number
+ * ("东中区" + "24栋"). A street with a house number is not used: a whole campus often
+ * shares one.
+ */
+function addressOf(tags: Record<string, unknown>): { name: string; keys: string[] } | null {
+	const first = (...keys: string[]) => keys.map((key) => ({ key, value: String(tags[key] ?? '').trim() })).find(({ value }) => value);
+	const house = first('addr:housename');
+	if (house) return { name: house.value, keys: [house.key] };
+	const place = first('addr:neighbourhood', 'addr:place');
+	const block = first('addr:unit', 'addr:block', 'addr:housenumber');
+	if (!place || !block) return null;
+	const gap = /\p{Script=Han}$/u.test(place.value) || /^\p{Script=Han}/u.test(block.value) ? '' : ' ';
+	return { name: `${place.value}${gap}${block.value}`, keys: [place.key, block.key] };
+}
+
 /** A corner-independent point to look at on a map: the inside point nearest the middle. */
 function centerOf(shape: Shape): Coord {
 	const [w, s, e, n] = shape.box;
@@ -137,7 +154,7 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 	const rows: NameRow[] = [...kept.values()];
 	const pending: PendingRow[] = [];
 	const unnamed = shapes.filter((b) => !b.name);
-	const counts = { buildings: shapes.length, unnamed: unnamed.length, confirmed: 0, checked: 0, part: 0, function: 0, occupant: 0, area: 0, open: 0, qualified: 0 };
+	const counts = { buildings: shapes.length, unnamed: unnamed.length, confirmed: 0, checked: 0, part: 0, function: 0, address: 0, occupant: 0, area: 0, open: 0, qualified: 0 };
 	const inArea = (area: Shape) => both(`${area.name}内建筑（名称待补）`, `Building in ${area.name} (name unknown)`)[lang];
 	for (const b of unnamed) {
 		const own = kept.get(b.id);
@@ -165,6 +182,11 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 			add('function', { name: FUNCTIONS[String(b.tags[key])]![lang], evidence: `${key}=${String(b.tags[key])}` });
 			continue;
 		}
+		const address = addressOf(b.tags);
+		if (address) {
+			add('address', { name: address.name, evidence: address.keys.map((k) => `${k}=${String(b.tags[k])}`).join(', ') });
+			continue;
+		}
 		const inner = points.filter((p) => insidePolygon(p.geometry!.coordinates as Coord, b.geometry));
 		const contains = named.filter((n) => share(n, b) >= INSIDE).map(nameOf);
 		const only = inner.length === 1 && !contains.length ? inner[0]!.properties! : null;
@@ -180,9 +202,17 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 	pending.sort((a, b) => b.m2 - a.m2);
 
 	const sameName: NamesResult['sameName'] = [];
+	for (const [name, list] of Map.groupBy(rows.filter((row) => row.status === 'address'), (row) => row.name!)) {
+		if (list.length > 1) sameName.push({ name, count: list.length });
+	}
 	for (const [name, list] of Map.groupBy(shapes.filter((b) => b.name && !kept.has(b.id)), (b) => b.name)) {
 		if (list.length < 2) continue;
 		const labels = list.map((b) => areaOf(b)?.name);
+		// All in one area, or in none: its name would not tell them apart.
+		if (new Set(labels).size === 1) {
+			sameName.push({ name, count: list.length });
+			continue;
+		}
 		let plain = 0;
 		const left: string[] = [];
 		list.forEach((b, i) => {

@@ -98,6 +98,7 @@ export async function runNames(options: CommonOptions, extra: { write: boolean }
 	if (counts.checked) line('查过，没有找到名称', 'looked up, no name found', counts.checked);
 	line('是另一栋楼的一部分，归并过去', 'part of a named building, merged into it', counts.part);
 	line('标用途，例如自行车棚', 'labelled by use, for example bicycle parking', counts.function);
+	line('用 OSM 地址里的园区和楼栋号', 'named by the block number of its address', counts.address);
 	line('用楼内唯一机构的名称', 'named after the only office inside', counts.occupant);
 	line('只知道在哪个园区（名称待补）', 'only the surrounding area is known', counts.area);
 	line('没有线索，名称留空', 'no clue, left without a name', counts.open);

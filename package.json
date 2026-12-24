@@ -1,6 +1,6 @@
 {
 	"name": "campus-map-builder",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"private": true,
 	"description": "Turns campus GeoJSON into portable data format 2.x data sets and generates a static map site.",
 	"license": "MIT",

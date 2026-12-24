@@ -9,7 +9,7 @@
 需要 Node.js 24 或更高版本。
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.2.0/campus-map-builder-0.2.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.3.0/campus-map-builder-0.3.0.tgz
 ```
 
 之后可以在任何文件夹里使用 `campus-map-builder` 命令。各版本见 [Releases](https://github.com/nhyo/campus-map-builder/releases)。

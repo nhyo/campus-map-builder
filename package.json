@@ -1,6 +1,6 @@
 {
 	"name": "campus-map-builder",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"private": true,
 	"description": "Turns campus GeoJSON into portable data format 2.x data sets and generates a static map site.",
 	"license": "MIT",
@@ -9,6 +9,8 @@
 		"node": ">=24"
 	},
 	"scripts": {
+		"build": "node scripts/build.mjs",
+		"prepare": "npm run build",
 		"test": "node --test \"tests/**/*.test.ts\"",
 		"check": "tsc --noEmit",
 		"cli": "node src/cli/main.ts",
@@ -24,6 +26,18 @@
 		"typescript": "^7.0.2"
 	},
 	"bin": {
-		"campus-map-builder": "src/cli/main.ts"
+		"campus-map-builder": "dist/cli/main.js"
+	},
+	"files": [
+		"dist",
+		"presets",
+		"schemas",
+		"templates",
+		"docs",
+		"README.en.md"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nhyo/campus-map-builder.git"
 	}
 }

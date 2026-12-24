@@ -472,7 +472,8 @@ campus-map-builder site [--config path] [--build]
 - **验收**：在一个空目录里按文档从零走完第二套数据：`init` → `inspect` → 写配置 → `build` → `site --build` → 本地预览；部署步骤写清（是否实际部署到 Vercel 由你决定）。
 - 网页界面（上传、映射、预览、下载）等 CLI 稳定后单独出设计再确认。
 - **完成情况（2026-12-23）**：`init`、`inspect`、中英双语的错误信息（`--json` 时也输出错误对象）、四篇中英文文档都已完成；用 ZJUT 屏峰校区的建筑轮廓从空目录走完 `init` → `inspect --write` → `build` → `validate` → `site --build` → 浏览器预览。
-- **还没完成**：第二套数据的路线验收（缺室内通道线）；发布方式。实测 `npm pack` 得到的 tgz 安装后不能运行：Node 不对 `node_modules` 里的 `.ts` 文件做类型剥离（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）。目前用 clone + `npm link`；要发布可安装的 tgz，得先加一步编译成 JavaScript。
+- **还没完成**：第二套数据的路线验收（缺室内通道线）。
+- **发布方式（已决定）**：编译后把 tgz 附在 GitHub Release，不发 npm（`private: true`）。Node 不对 `node_modules` 里的 `.ts` 做类型剥离，所以 `npm run build` 先把 `src/` 编译到 `dist/`（目录结构相同，相对路径不变），`prepare` 在安装和打包时自动运行。
 
 ### 阶段 B：抓取 UMN 数据并完整重现库自带的数据（2026-12-10 完成）
 

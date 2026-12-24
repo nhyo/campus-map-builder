@@ -9,13 +9,21 @@ From one GeoJSON file of building outlines to a campus map site you can deploy.
 Needs Node.js 24 or later.
 
 ```powershell
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.1.0/campus-map-builder-0.1.0.tgz
+```
+
+The `campus-map-builder` command then works in any folder. All versions are under [Releases](https://github.com/nhyo/campus-map-builder/releases).
+
+To change the code, install from source:
+
+```powershell
 git clone https://github.com/nhyo/campus-map-builder.git
 cd campus-map-builder
 npm install
 npm link
 ```
 
-`npm link` points the `campus-map-builder` command at this checkout, so it works in any folder. Without a global command, use `node <checkout>/src/cli/main.ts` in place of `campus-map-builder`.
+`npm link` points the command at the `dist/` compiled from this checkout; after changing code, run `npm run build` to update it. `npm run cli -- <command>` runs `src/` directly, without compiling.
 
 ## 2. Prepare the data
 

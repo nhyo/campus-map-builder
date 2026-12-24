@@ -1,6 +1,6 @@
 // Site generator: copies the SvelteKit template, writes site.config.json and the data.
 
-import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +129,8 @@ export async function generateSite(outDir: string, config: SiteConfig, dataDirs:
 		recursive: true,
 		filter: (source) => !/[\\/](node_modules|\.svelte-kit|build)([\\/]|$)/.test(source.slice(TEMPLATE_DIR.length - 1))
 	});
+	// npm leaves .gitignore files out of packages, so the template has it without the dot.
+	await rename(join(outDir, 'gitignore'), join(outDir, '.gitignore'));
 	const pkgPath = join(outDir, 'package.json');
 	const pkg = (await readFile(pkgPath, 'utf8')).replace('__UMN_CAMPUS_MAP__', libraryTarball(config.data.libraryVersion));
 	await writeFile(pkgPath, pkg);

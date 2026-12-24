@@ -34,6 +34,14 @@
 
 要求 Node.js 24 或更高版本。
 
+安装命令：
+
+```powershell
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.1.0/campus-map-builder-0.1.0.tgz
+```
+
+下面是在源码目录里的用法。安装后把 `npm run cli --` 换成 `campus-map-builder`。
+
 ```powershell
 npm install
 

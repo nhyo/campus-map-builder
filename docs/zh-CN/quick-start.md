@@ -9,13 +9,21 @@
 需要 Node.js 24 或更高版本。
 
 ```powershell
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.1.0/campus-map-builder-0.1.0.tgz
+```
+
+之后可以在任何文件夹里使用 `campus-map-builder` 命令。各版本见 [Releases](https://github.com/nhyo/campus-map-builder/releases)。
+
+要修改代码时，从源码安装：
+
+```powershell
 git clone https://github.com/nhyo/campus-map-builder.git
 cd campus-map-builder
 npm install
 npm link
 ```
 
-`npm link` 把 `campus-map-builder` 命令指向这份代码，之后可以在任何文件夹里使用。不想装全局命令时，用 `node <代码目录>/src/cli/main.ts` 代替 `campus-map-builder`。
+`npm link` 把命令指向这份代码编译出的 `dist/`，改过代码后运行 `npm run build` 更新。`npm run cli -- <命令>` 直接运行 `src/`，不用编译。
 
 ## 2. 准备数据
 

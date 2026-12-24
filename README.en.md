@@ -34,6 +34,14 @@ Map application or static site
 
 Node.js 24 or newer is required.
 
+Install the command:
+
+```powershell
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.1.0/campus-map-builder-0.1.0.tgz
+```
+
+The examples below run from a source checkout. With the command installed, use `campus-map-builder` in place of `npm run cli --`.
+
 ```powershell
 npm install
 

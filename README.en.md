@@ -88,7 +88,7 @@ my-campus/
    └─ site/                     # generated site project
 ```
 
-`fetch` is the only command that accesses the network. `build` reads the configured snapshots. Raw data has its own licenses and terms of use and normally should not be committed to the builder repository.
+`fetch` downloads snapshots from configured data sources, and `build` reads local files. `site --build` may also need network access to install site dependencies. Raw data has its own licenses and terms of use and normally should not be committed to the builder repository.
 
 ## Commands
 
@@ -273,6 +273,11 @@ const route = await planHybridRoute({ graph, origin, destination });
 ```
 
 The generated site template is a working integration of these interfaces. It uses the generated directory and does not read the library's bundled campus routing data.
+
+## How to use AI effectively
+
+- **Finding map data:** Give a browsing-capable AI the [map data discovery prompt](FIND_MAP_DATA_PROMPT.md) along with the school, campus and intended use. Ask it to trace source files or APIs, verify samples, and return acquisition steps, field mappings and missing layers. The prompt is written in Chinese and asks the AI to answer in your language.
+- **Using or developing the builder:** Ask your AI coding tool to read [AI.md](AI.md) in full. Include your input files, the layers you want, whether you need routing, and the checks to run. The guide covers CLI workflows, a minimal config, build artifacts and where to find the relevant code.
 
 ## Development
 

@@ -56,7 +56,7 @@ for (const lang of LANGS) {
 
 describe('docs links and languages', () => {
 	it('has no broken relative link', () => {
-		const files = ['README.md', 'README.en.md', ...LANGS.flatMap((lang) => PAGES.map((page) => `docs/${lang}/${page}.md`))];
+		const files = ['README.md', 'README.en.md', 'AI.md', 'FIND_MAP_DATA_PROMPT.md', ...LANGS.flatMap((lang) => PAGES.map((page) => `docs/${lang}/${page}.md`))];
 		for (const file of files) {
 			for (const [, target] of read(file).matchAll(/\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) {
 				assert.ok(existsSync(resolve(root, dirname(file), target!)), `${file}: ${target}`);

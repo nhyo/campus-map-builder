@@ -286,16 +286,29 @@
       ]
     },
     "overpass": {
-      "path": "osm/ways.json",
       "area": {
-        "bbox": [30.22, 120.02, 30.24, 120.05]
-      }
+        "osm": "relation/13555568"
+      },
+      "buildings": true
     }
   }
 }
 ```
 
-三类数据源都是可选的：`arcgis`（FeatureServer 图层）、`webMapSketches`（ArcGIS 网页地图里的手绘图层）和 `overpass`（OpenStreetMap 道路）。结果默认写进 `sources/`。先用 `fetch --dry-run` 核对。
+三类数据源都是可选的：`arcgis`（FeatureServer 图层）、`webMapSketches`（ArcGIS 网页地图里的手绘图层）和 `overpass`（OpenStreetMap 道路、入口和建筑轮廓）。结果默认写进 `sources/`。先用 `fetch --dry-run` 核对。
+
+`overpass` 的主要选项：
+
+| 选项 | 说明 |
+|---|---|
+| `area` | 范围，三选一：`{ "osm": "way/123" }` 或 `{ "osm": "relation/123" }`（校区在 OSM 里的边界）、`{ "bbox": [南, 西, 北, 东] }`、`{ "polygon": [[纬度, 经度], …] }` |
+| `buildings` | `true` 时把建筑轮廓写进 `osm/buildings.geojson`；用 `{ "path": "…" }` 换位置 |
+| `path` | 道路和入口快照的位置，默认 `osm/ways.json` |
+
+- 查校区编号：在 [openstreetmap.org](https://www.openstreetmap.org/) 搜学校，打开校区边界，网址末尾就是 `way/数字` 或 `relation/数字`。
+- 建筑保留 OSM 的全部标签，另加唯一的 `osmId`。一半以上的轮廓点在范围内才收录。轮廓不闭合的建筑不收录，编号列在文件的 `source.skipped`。
+- 只要建筑时用 `fetch --only osm-buildings`。
+- OSM 数据按 ODbL 发布，公开时必须署名“© OpenStreetMap contributors”。
 
 ## 网站
 

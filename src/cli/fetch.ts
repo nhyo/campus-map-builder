@@ -1,7 +1,8 @@
 import { relative, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
-import { overpassQuery } from '../fetch/overpass.ts';
-import { runFetch, sourceNames } from '../fetch/run.ts';
+import { buildingsQuery } from '../fetch/osm-buildings.ts';
+import { areaFilters, outlineQuery, overpassQuery } from '../fetch/overpass.ts';
+import { osmNames, runFetch, sourceNames } from '../fetch/run.ts';
 import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
 
@@ -39,9 +40,19 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 			if (only?.length && !only.includes(sketch.name)) continue;
 			print(`  ${sketch.name}  web map ${sketch.item}  /${sketch.titleMatches}/i`);
 		}
-		if (config.overpass && (!only?.length || only.includes(config.overpass.name ?? 'osm'))) {
-			print(`  ${config.overpass.name ?? 'osm'}  ${config.overpass.endpoint ?? 'overpass-api.de'}`);
-			print(overpassQuery(config.overpass).replace(/^/gm, '    '));
+		if (config.overpass) {
+			const { area, endpoint } = config.overpass;
+			const { ways, buildings } = osmNames(config.overpass);
+			// The outline of an OSM area is not known yet: show the query that gets it and a stand-in.
+			const filters = 'osm' in area ? [`(poly:"<${area.osm}>")`] : areaFilters(area);
+			const show = (name: string, query: string) => {
+				if (only?.length && !only.includes(name)) return;
+				print(`  ${name}  ${endpoint ?? 'overpass-api.de'}`);
+				if ('osm' in area) print(outlineQuery(area.osm).replace(/^/gm, '    '));
+				print(query.replace(/^/gm, '    '));
+			};
+			show(ways, overpassQuery(config.overpass, filters));
+			if (buildings) show(buildings, buildingsQuery(filters));
 		}
 		return EXIT.ok;
 	}

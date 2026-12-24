@@ -286,16 +286,29 @@ Fields each source can map:
       ]
     },
     "overpass": {
-      "path": "osm/ways.json",
       "area": {
-        "bbox": [30.22, 120.02, 30.24, 120.05]
-      }
+        "osm": "relation/13555568"
+      },
+      "buildings": true
     }
   }
 }
 ```
 
-All three kinds are optional: `arcgis` (FeatureServer layers), `webMapSketches` (sketch layers of an ArcGIS web map) and `overpass` (OpenStreetMap ways). Files go to `sources/` by default. Check with `fetch --dry-run` first.
+All three kinds are optional: `arcgis` (FeatureServer layers), `webMapSketches` (sketch layers of an ArcGIS web map) and `overpass` (OpenStreetMap ways, entrances and building outlines). Files go to `sources/` by default. Check with `fetch --dry-run` first.
+
+Main options of `overpass`:
+
+| Option | Meaning |
+|---|---|
+| `area` | One of `{ "osm": "way/123" }` or `{ "osm": "relation/123" }` (the campus outline in OSM), `{ "bbox": [south, west, north, east] }`, `{ "polygon": [[lat, lng], …] }` |
+| `buildings` | `true` writes building outlines to `osm/buildings.geojson`; `{ "path": "…" }` changes the place |
+| `path` | Snapshot of ways and entrances, `osm/ways.json` by default |
+
+- To find the campus id, search for the school on [openstreetmap.org](https://www.openstreetmap.org/) and open the campus outline. The address ends in `way/number` or `relation/number`.
+- Buildings keep all their OSM tags and get a unique `osmId`. A building is included when more than half of its outline points are inside the area. Buildings whose outline is not closed are left out and listed in the file's `source.skipped`.
+- For buildings only, use `fetch --only osm-buildings`.
+- OSM data is under the ODbL: a public map must credit "© OpenStreetMap contributors".
 
 ## Site
 

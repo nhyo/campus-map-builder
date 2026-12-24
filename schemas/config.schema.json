@@ -1164,6 +1164,19 @@
 											}
 										}
 									}
+								},
+								{
+									"type": "object",
+									"required": [
+										"osm"
+									],
+									"additionalProperties": false,
+									"properties": {
+										"osm": {
+											"type": "string",
+											"pattern": "^(way|relation)/[0-9]+$"
+										}
+									}
 								}
 							]
 						},
@@ -1190,6 +1203,23 @@
 							"items": {
 								"type": "string"
 							}
+						},
+						"buildings": {
+							"oneOf": [
+								{
+									"type": "boolean"
+								},
+								{
+									"type": "object",
+									"additionalProperties": false,
+									"properties": {
+										"path": {
+											"type": "string",
+											"minLength": 1
+										}
+									}
+								}
+							]
 						}
 					}
 				}

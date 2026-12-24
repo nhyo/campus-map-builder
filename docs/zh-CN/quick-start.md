@@ -64,6 +64,28 @@ campus-map-builder inspect raw/buildings.geojson --write
 - 图层猜错时加 `--layer routes` 指定。
 - 草稿只是猜测。没有把握的字段会留空，请按[配置参考](configuration.md)手工填写。
 
+### 没有数据时：从 OpenStreetMap 抓取
+
+在 [openstreetmap.org](https://www.openstreetmap.org/) 搜学校，打开校区边界，记下网址末尾的 `way/数字` 或 `relation/数字`。把它写进配置（示例是北京大学燕园校区），再抓取：
+
+```json
+{
+  "fetch": {
+    "overpass": {
+      "area": { "osm": "way/1330709889" },
+      "buildings": true
+    }
+  }
+}
+```
+
+```powershell
+campus-map-builder fetch --only osm-buildings
+campus-map-builder inspect sources/osm/buildings.geojson --write
+```
+
+然后直接到第 5 步。数据是否齐全因学校而异，公开时必须署名“© OpenStreetMap contributors”。
+
 ## 5. 生成和校验
 
 ```powershell

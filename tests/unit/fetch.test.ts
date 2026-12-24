@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fetchArcgisLayer } from '../../src/fetch/arcgis.ts';
 import { requestJson } from '../../src/fetch/http.ts';
-import { areaFilter, overpassQuery, snapshotFromOverpass } from '../../src/fetch/overpass.ts';
+import { buildingsFromOverpass, buildingsQuery } from '../../src/fetch/osm-buildings.ts';
+import { polygonsOf } from '../../src/fetch/osm-geometry.ts';
+import { areaFilters, overpassQuery, snapshotFromOverpass } from '../../src/fetch/overpass.ts';
 import { runFetch } from '../../src/fetch/run.ts';
 import { sketchFeatures, webMercatorToWgs84 } from '../../src/fetch/webmap.ts';
 
@@ -175,9 +177,9 @@ describe('web map sketches', () => {
 
 describe('Overpass', () => {
 	it('writes the area as a box or a polygon', () => {
-		assert.equal(areaFilter({ bbox: [-33.91, 151.19, -33.89, 151.21] }), '(-33.91,151.19,-33.89,151.21)');
-		assert.equal(areaFilter({ polygon: [[-33.9, 151.2], [-33.91, 151.21], [-33.89, 151.22]] }), '(poly:"-33.9 151.2 -33.91 151.21 -33.89 151.22")');
-		const query = overpassQuery({ area: { bbox: [1, 2, 3, 4] }, excludeHighway: ['motorway'], nodes: ['entrance', 'door'] });
+		assert.equal(areaFilters({ bbox: [-33.91, 151.19, -33.89, 151.21] })[0], '(-33.91,151.19,-33.89,151.21)');
+		assert.equal(areaFilters({ polygon: [[-33.9, 151.2], [-33.91, 151.21], [-33.89, 151.22]] })[0], '(poly:"-33.9 151.2 -33.91 151.21 -33.89 151.22")');
+		const query = overpassQuery({ area: { bbox: [1, 2, 3, 4] }, excludeHighway: ['motorway'], nodes: ['entrance', 'door'] }, areaFilters({ bbox: [1, 2, 3, 4] }));
 		assert.match(query, /way\["highway"\]\["highway"!~"\^\(motorway\)\$"\]\(1,2,3,4\);/);
 		assert.match(query, /node\["entrance"\]\(1,2,3,4\);\n {2}node\["door"\]\(1,2,3,4\);/);
 	});
@@ -195,6 +197,7 @@ describe('Overpass', () => {
 				]
 			},
 			{ area: { bbox: [-33.91, 151.19, -33.89, 151.21] } },
+			{ bbox: [-33.91, 151.19, -33.89, 151.21] },
 			'2026-01-02T00:00:00.000Z'
 		);
 		assert.deepEqual(snapshot.ways, [{ id: 10, nodes: [1, 2], tags: { highway: 'footway', name: 'Main Walk' } }]);
@@ -206,7 +209,87 @@ describe('Overpass', () => {
 	});
 });
 
+describe('Overpass building outlines', () => {
+	/** Points of a square with its lower left corner at x, y. */
+	const square = (x: number, y: number, size: number) => [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]].map(([lon, lat]) => ({ lat: lat!, lon: lon! }));
+	const area = { bbox: [0, 0, 10, 10] as [number, number, number, number] };
+	const build = (elements: any[]) => buildingsFromOverpass({ elements }, {}, area, '2026-01-02T00:00:00.000Z');
+	const way = (id: number, geometry: unknown, tags: Record<string, string> = { building: 'yes' }) => ({ type: 'way', id, geometry, tags });
+
+	it('asks for ways and relations in every part of the area', () => {
+		const query = buildingsQuery(['(1,2,3,4)', '(5,6,7,8)']);
+		assert.equal(query.match(/way\["building"\]/g)!.length, 2);
+		assert.match(query, /relation\["building"\]\["building"!="no"\]\(5,6,7,8\);/);
+		assert.match(query, /out body geom;$/);
+	});
+
+	it('keeps all tags, adds osmId and keeps buildings that are mostly inside', () => {
+		const { features, source } = build([way(1, square(1, 1, 2), { building: 'school', name: 'A' }), way(2, square(9, 4, 4)), way(3, [...square(8, 4, 1).slice(0, 4), { lat: 5, lon: 12 }, { lat: 4, lon: 8 }])]);
+		assert.deepEqual(features.map((f) => f.id), ['way/1', 'way/3'], 'way/2 only touches the area');
+		assert.deepEqual(features[0]!.properties, { building: 'school', name: 'A', osmId: 'way/1' });
+		assert.match(source.license, /ODbL/);
+	});
+
+	it('joins split rings, puts holes in their polygon and does not repeat the outline way', () => {
+		const ring = square(1, 1, 6);
+		const { features } = build([
+			{ type: 'relation', id: 9, tags: { type: 'multipolygon', building: 'yes' }, members: [
+				{ type: 'way', ref: 1, role: 'outer', geometry: ring.slice(0, 3) },
+				{ type: 'way', ref: 2, role: 'outer', geometry: ring.slice(2).reverse() },
+				{ type: 'way', ref: 3, role: 'inner', geometry: square(3, 3, 1) }
+			] },
+			way(1, ring.slice(0, 3)),
+			way(3, square(3, 3, 1))
+		]);
+		assert.deepEqual(features.map((f) => [f.id, f.geometry.type, f.geometry.coordinates.length]), [['relation/9', 'Polygon', 2], ['way/3', 'Polygon', 1]]);
+		const outer = (f: (typeof features)[number]) => f.geometry.coordinates[0] as [number, number][];
+		assert.deepEqual(outer(features[0]!)[0], outer(features[0]!).at(-1));
+		assert.equal(outer(features[0]!).length, 5);
+	});
+
+	it('writes separate outer rings as a MultiPolygon', () => {
+		const { features } = build([{ type: 'relation', id: 9, tags: { type: 'multipolygon', building: 'yes' }, members: [{ type: 'way', ref: 1, role: 'outer', geometry: square(1, 1, 1) }, { type: 'way', ref: 2, role: 'outer', geometry: square(5, 5, 1) }] }]);
+		assert.equal(features[0]!.geometry.type, 'MultiPolygon');
+	});
+
+	it('reports outlines that are not closed instead of repairing them', () => {
+		const { features, source } = build([way(1, square(1, 1, 2).slice(0, 4))]);
+		assert.deepEqual([features.length, source.skipped], [0, ['way/1']]);
+	});
+
+	it('uses the outline of an OSM element as the area, one filter per part', () => {
+		const outline = polygonsOf({ type: 'relation', id: 5, members: [{ type: 'way', ref: 1, role: 'outer', geometry: square(0, 0, 1) }, { type: 'way', ref: 2, role: 'outer', geometry: square(4, 4, 1) }] })!;
+		const filters = areaFilters({ osm: 'relation/5', outline });
+		assert.equal(filters.length, 2);
+		assert.match(filters[0]!, /^\(poly:"0 1 1 1 1 0 0 0"\)$/);
+	});
+});
+
 describe('fetch into a folder', () => {
+	it('downloads the campus outline once, then ways and buildings', async () => {
+		const corner = (lat: number, lon: number) => ({ lat, lon });
+		const campus = [corner(0, 0), corner(0, 1), corner(1, 1), corner(1, 0), corner(0, 0)];
+		const house = [corner(0.4, 0.4), corner(0.4, 0.5), corner(0.5, 0.5), corner(0.4, 0.4)];
+		handler = (_req, body) => {
+			const query = new URLSearchParams(body).get('data')!;
+			if (query.includes('relation(5)')) return { json: { elements: [{ type: 'relation', id: 5, members: [{ type: 'way', ref: 1, role: 'outer', geometry: campus }] }] } };
+			if (query.includes('"building"')) return { json: { elements: [{ type: 'way', id: 7, geometry: house, tags: { building: 'yes' } }] } };
+			return { json: { elements: [] } };
+		};
+		const out = join(dir, 'campus');
+		const config = { overpass: { endpoint: `${base}/overpass`, area: { osm: 'relation/5' }, buildings: true } };
+		calls.length = 0;
+		const result = await runFetch(config, out, { http: fast });
+		assert.deepEqual([result.failed, result.fetched.map((f) => [f.name, f.count]), calls.length], [[], [['osm', 0], ['osm-buildings', 1]], 3]);
+		const snapshot = JSON.parse(await readFile(join(out, 'osm', 'ways.json'), 'utf8'));
+		assert.deepEqual([snapshot.area, snapshot.bbox], ['relation/5', [0, 0, 1, 1]]);
+		const buildings = JSON.parse(await readFile(join(out, 'osm', 'buildings.geojson'), 'utf8'));
+		assert.equal(buildings.features[0].properties.osmId, 'way/7');
+
+		const missing = await runFetch({ overpass: { ...config.overpass, area: { osm: 'way/404' } } }, out, { only: ['osm-buildings'], http: fast });
+		assert.match(missing.failed[0]!.error, /has no way\/404/);
+	});
+
 	it('writes raw snapshots and index.json in the layout of umn-campus-map data/sources', async () => {
 		handler = (req, body) => {
 			if (req.url!.startsWith('/rest/')) return arcgisLayer(3, 2)(req, body);

@@ -4,6 +4,7 @@
 
 import type { OsmSnapshot } from '../routing/outdoor.ts';
 import { requestJson, type HttpOptions } from './http.ts';
+import { polygonsOf, type OsmGeomElement, type Polygons } from './osm-geometry.ts';
 
 export const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
 
@@ -28,8 +29,13 @@ export interface OverpassSpec {
 	/** Snapshot path under the output folder (default osm/ways.json). */
 	path?: string;
 	endpoint?: string;
-	/** [south, west, north, east], or a polygon of [lat, lng] points. */
-	area: { bbox: [number, number, number, number] } | { polygon: [number, number][] };
+	/**
+	 * [south, west, north, east], a polygon of [lat, lng] points, or the campus outline in
+	 * OpenStreetMap ("way/123" or "relation/123"), which is downloaded first.
+	 */
+	area: { bbox: [number, number, number, number] } | { polygon: [number, number][] } | { osm: string };
+	/** Also download building outlines, to osm/buildings.geojson or the given path. */
+	buildings?: boolean | { path?: string };
 	excludeHighway?: string[];
 	/** Node keys to keep as entrances (default ["entrance"]). */
 	nodes?: string[];
@@ -37,24 +43,55 @@ export interface OverpassSpec {
 	keepNodeTags?: string[];
 }
 
-/** The Overpass filter of an area: `(s,w,n,e)` or `(poly:"lat lng …")`. */
-export function areaFilter(area: OverpassSpec['area']): string {
-	if ('bbox' in area) return `(${area.bbox.join(',')})`;
-	return `(poly:"${area.polygon.map(([lat, lng]) => `${lat} ${lng}`).join(' ')}")`;
+/** An area whose geometry is known: an `osm` area carries the downloaded outline. */
+export type ResolvedArea = Exclude<OverpassSpec['area'], { osm: string }> | { osm: string; outline: Polygons };
+
+/** Outline as polygons of [lng, lat] rings. */
+export function areaPolygons(area: ResolvedArea): Polygons {
+	if ('outline' in area) return area.outline;
+	if ('polygon' in area) {
+		const ring = area.polygon.map(([lat, lng]): [number, number] => [lng, lat]);
+		return [[[...ring, ring[0]!]]];
+	}
+	const [s, w, n, e] = area.bbox;
+	return [[[[w, s], [e, s], [e, n], [w, n], [w, s]]]];
 }
 
-export function overpassQuery(spec: OverpassSpec): string {
-	const where = areaFilter(spec.area);
+const polyFilter = (points: [number, number][]) => `(poly:"${points.map(([lat, lng]) => `${lat} ${lng}`).join(' ')}")`;
+
+/** The Overpass filters of an area: `(s,w,n,e)` or one `(poly:"lat lng …")` per part. */
+export function areaFilters(area: ResolvedArea): string[] {
+	if ('bbox' in area) return [`(${area.bbox.join(',')})`];
+	if ('polygon' in area) return [polyFilter(area.polygon)];
+	return area.outline.map(([outer]) => polyFilter(outer!.slice(1).map(([lng, lat]) => [lat, lng])));
+}
+
+/** The query for the outline of an `osm` area. */
+export function outlineQuery(osm: string): string {
+	const [type, id] = osm.split('/');
+	return `[out:json][timeout:60];
+${type}(${id});
+out body geom;`;
+}
+
+export function overpassQuery(spec: OverpassSpec, filters: string[]): string {
 	const excluded = spec.excludeHighway ?? DEFAULT_EXCLUDED_HIGHWAY;
-	const nodes = (spec.nodes ?? ['entrance']).map((key) => `  node["${key}"]${where};`).join('\n');
+	const lines = filters.flatMap((where) => [
+		`  way["highway"]${excluded.length ? `["highway"!~"^(${excluded.join('|')})$"]` : ''}${where};`,
+		...(spec.nodes ?? ['entrance']).map((key) => `  node["${key}"]${where};`)
+	]);
 	return `[out:json][timeout:180];
 (
-  way["highway"]${excluded.length ? `["highway"!~"^(${excluded.join('|')})$"]` : ''}${where};
-${nodes}
+${lines.join('\n')}
 );
 out body;
 >;
 out skel qt;`;
+}
+
+export interface OverpassAnswer<T> {
+	elements: T[];
+	osm3s?: { timestamp_osm_base?: string };
 }
 
 interface OverpassElement {
@@ -70,19 +107,21 @@ const pick = (tags: Record<string, string> | undefined, keys: string[]) =>
 	Object.fromEntries(keys.filter((key) => tags?.[key] !== undefined).map((key) => [key, tags![key]!]));
 
 /** Bounding box of the area, [south, west, north, east] (the snapshot's `bbox`). */
-export function areaBox(area: OverpassSpec['area']): [number, number, number, number] {
+export function areaBox(area: ResolvedArea): [number, number, number, number] {
 	if ('bbox' in area) return area.bbox;
-	const lats = area.polygon.map((p) => p[0]);
-	const lngs = area.polygon.map((p) => p[1]);
+	const points = areaPolygons(area).flatMap(([outer]) => outer!);
+	const lats = points.map((p) => p[1]);
+	const lngs = points.map((p) => p[0]);
 	return [Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)];
 }
 
 /** Turns an Overpass JSON answer into the snapshot format. */
 export function snapshotFromOverpass(
-	data: { elements: OverpassElement[]; osm3s?: { timestamp_osm_base?: string } },
+	data: OverpassAnswer<OverpassElement>,
 	spec: OverpassSpec,
+	area: ResolvedArea,
 	retrievedAt: string
-): OsmSnapshot & { polygon?: [number, number][] } {
+): OsmSnapshot & { polygon?: [number, number][]; area?: string } {
 	const nodeKeys = spec.nodes ?? ['entrance'];
 	const keepWay = spec.keepWayTags ?? DEFAULT_WAY_TAGS;
 	const keepNode = spec.keepNodeTags ?? DEFAULT_NODE_TAGS;
@@ -103,8 +142,8 @@ export function snapshotFromOverpass(
 		source: 'OpenStreetMap (Overpass API)',
 		license: 'ODbL 1.0, © OpenStreetMap contributors',
 		endpoint: spec.endpoint ?? OVERPASS_ENDPOINT,
-		bbox: areaBox(spec.area),
-		...('polygon' in spec.area ? { polygon: spec.area.polygon } : {}),
+		bbox: areaBox(area),
+		...('polygon' in area ? { polygon: area.polygon } : 'osm' in area ? { area: area.osm } : {}),
 		excludedHighway: spec.excludeHighway ?? DEFAULT_EXCLUDED_HIGHWAY,
 		osmBase: data.osm3s?.timestamp_osm_base ?? null,
 		retrievedAt,
@@ -114,11 +153,10 @@ export function snapshotFromOverpass(
 	};
 }
 
-export async function fetchOverpass(spec: OverpassSpec, retrievedAt: string, http: HttpOptions = {}): Promise<ReturnType<typeof snapshotFromOverpass>> {
-	const endpoint = spec.endpoint ?? OVERPASS_ENDPOINT;
-	const data = await requestJson<Parameters<typeof snapshotFromOverpass>[0]>(
-		endpoint,
-		{ label: 'OpenStreetMap (Overpass)', method: 'POST', body: new URLSearchParams({ data: overpassQuery(spec) }) },
+export async function requestOverpass<T>(spec: Pick<OverpassSpec, 'endpoint'>, query: string, http: HttpOptions = {}): Promise<OverpassAnswer<T>> {
+	return requestJson<OverpassAnswer<T>>(
+		spec.endpoint ?? OVERPASS_ENDPOINT,
+		{ label: 'OpenStreetMap (Overpass)', method: 'POST', body: new URLSearchParams({ data: query }) },
 		// Overpass answers 429 / 504 when busy and asks clients to wait: start at 15 s.
 		{ timeoutMs: 240_000, backoffMs: 15_000, ...http, ...(http.backoffMs === undefined ? {} : { backoffMs: http.backoffMs }) },
 		(json) => {
@@ -127,5 +165,21 @@ export async function fetchOverpass(spec: OverpassSpec, retrievedAt: string, htt
 			if (!Array.isArray((json as { elements?: unknown }).elements)) throw new Error('no elements in the answer');
 		}
 	);
-	return snapshotFromOverpass(data, spec, retrievedAt);
+}
+
+/** Downloads the outline of an `osm` area; other areas need nothing. */
+export async function resolveArea(spec: OverpassSpec, http: HttpOptions = {}): Promise<ResolvedArea> {
+	const { area } = spec;
+	if (!('osm' in area)) return area;
+	const { elements } = await requestOverpass<OsmGeomElement>(spec, outlineQuery(area.osm), http);
+	const element = elements.find((e) => `${e.type}/${e.id}` === area.osm);
+	if (!element) throw new Error(`OpenStreetMap has no ${area.osm} (fetch.overpass.area.osm)`);
+	const outline = polygonsOf(element);
+	if (!outline) throw new Error(`${area.osm} is not a closed area; use the campus outline (fetch.overpass.area.osm)`);
+	return { osm: area.osm, outline };
+}
+
+export async function fetchOverpass(spec: OverpassSpec, area: ResolvedArea, retrievedAt: string, http: HttpOptions = {}): Promise<ReturnType<typeof snapshotFromOverpass>> {
+	const data = await requestOverpass<OverpassElement>(spec, overpassQuery(spec, areaFilters(area)), http);
+	return snapshotFromOverpass(data, spec, area, retrievedAt);
 }

@@ -114,7 +114,7 @@ campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
 campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
 ```
 
-抓取 ArcGIS 图层、网页地图草图和 OSM 数据，输出 GeoJSON、OSM 快照以及 `arcgis/index.json`。每个源先写入临时文件；失败时不会留下半个文件，也不会替换已有的旧快照。
+抓取 ArcGIS 图层、网页地图草图和 OSM 数据（道路、入口，以及可选的建筑轮廓），输出 GeoJSON、OSM 快照以及 `arcgis/index.json`。每个源先写入临时文件；失败时不会留下半个文件，也不会替换已有的旧快照。
 
 ### `build`
 

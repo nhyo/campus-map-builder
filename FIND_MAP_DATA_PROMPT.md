@@ -16,6 +16,8 @@
 
 ## 联网搜索
 
+**先查 OpenStreetMap，得到可用的底稿。** 在 openstreetmap.org 或 Nominatim 找到校区边界的编号（`way/数字` 或 `relation/数字`）。有 builder 时，把 `"fetch": { "overpass": { "area": { "osm": "way/数字" }, "buildings": true } }` 写进配置，运行 `fetch`，得到 `sources/osm/buildings.geojson` 和 `sources/osm/ways.json`，不用另写转换脚本。没有 builder 时，用 Overpass 查询边界内的 `building`、`highway`、`entrance` 和 `indoor`。记录各类数量和有名称的建筑比例。然后继续查下表的渠道，寻找更完整或更权威的来源，尤其是 OSM 通常缺少的室内通道、楼层和入口。普通网页搜索没有结果时，直接打开学校官网的访客页和地图页，并在代码托管平台内搜索。
+
 用学校的当地语言及英文名称、简称、曾用名、不同校区名和典型建筑名交叉搜索。目标图层分别尝试 `校园地图`、`校园导览`、`楼层平面图`、`无障碍`、`楼宇轮廓`、`校园步道`、`campus map`、`wayfinding`、`floor plan`、`footprint`、`accessibility`、`pedestrian network`、`GeoJSON`、`FeatureServer`、`WFS` 或当地语言里的对应术语。至少覆盖与目标地区和图层相关的渠道，并记录查过但只有展示页面或没有证据的渠道。
 
 | 渠道 | 如何追到可用数据 |

@@ -114,7 +114,7 @@ Lists the fields of GeoJSON files with how often they are filled and examples, g
 campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
 ```
 
-Fetches ArcGIS layers, web-map sketches, and OSM data, writing GeoJSON, an OSM snapshot, and `arcgis/index.json`. Each source is written through a temporary file; a failed download does not leave a partial file or replace an existing snapshot.
+Fetches ArcGIS layers, web-map sketches, and OSM data (ways, entrances and, optionally, building outlines), writing GeoJSON, an OSM snapshot, and `arcgis/index.json`. Each source is written through a temporary file; a failed download does not leave a partial file or replace an existing snapshot.
 
 ### `build`
 

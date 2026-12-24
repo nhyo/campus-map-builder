@@ -98,7 +98,7 @@ export function pointOf(geometry: AnyGeometry): Coord | null {
 	return null;
 }
 
-function insideRing([x, y]: Coord, ring: readonly Coord[]): boolean {
+export function insideRing([x, y]: Coord, ring: readonly Coord[]): boolean {
 	let inside = false;
 	for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
 		const [xi, yi] = ring[i]!;

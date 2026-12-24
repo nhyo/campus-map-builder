@@ -2,7 +2,8 @@
 // in the layout of umn-campus-map's data/sources:
 //   <out>/arcgis/<name>.geojson  ArcGIS layers and web map sketches, as returned
 //   <out>/arcgis/index.json      what was fetched: URL, filter, count, fields, edit dates
-//   <out>/osm/ways.json          OpenStreetMap snapshot
+//   <out>/osm/ways.json          OpenStreetMap ways and entrances
+//   <out>/osm/buildings.geojson  OpenStreetMap building outlines (overpass.buildings)
 // Nothing is interpreted. With `only`, the other entries of index.json are kept.
 
 import { existsSync } from 'node:fs';
@@ -10,7 +11,8 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fetchArcgisLayer, type ArcgisLayerSpec } from './arcgis.ts';
 import type { HttpOptions } from './http.ts';
-import { fetchOverpass, type OverpassSpec } from './overpass.ts';
+import { fetchOsmBuildings } from './osm-buildings.ts';
+import { fetchOverpass, resolveArea, type OverpassSpec, type ResolvedArea } from './overpass.ts';
 import { fetchWebMapSketches, type WebMapSketchSpec } from './webmap.ts';
 
 export interface FetchConfig {
@@ -33,12 +35,18 @@ export interface ArcgisIndex {
 
 export const OSM_NAME = 'osm';
 
+/** Source names of the OpenStreetMap downloads: the ways, and the building outlines if wanted. */
+export function osmNames(overpass: NonNullable<FetchConfig['overpass']>): { ways: string; buildings: string | null } {
+	const ways = overpass.name ?? OSM_NAME;
+	return { ways, buildings: overpass.buildings ? `${ways}-buildings` : null };
+}
+
 /** Every source name the config lists, in order. */
 export function sourceNames(config: FetchConfig): string[] {
 	return [
 		...(config.arcgis?.layers ?? []).map((l) => l.name),
 		...(config.webMapSketches ?? []).map((s) => s.name),
-		...(config.overpass ? [config.overpass.name ?? OSM_NAME] : [])
+		...(config.overpass ? Object.values(osmNames(config.overpass)).filter((name) => name !== null) : [])
 	];
 }
 
@@ -110,14 +118,33 @@ export async function runFetch(
 			result.failed.push({ name: spec.name, error: (error as Error).message });
 		}
 	}
-	if (config.overpass && wanted(config.overpass.name ?? OSM_NAME)) {
-		const name = config.overpass.name ?? OSM_NAME;
-		progress?.start(name);
-		try {
-			const snapshot = await fetchOverpass(config.overpass, retrievedAt, http(name));
-			await record(name, join(outDir, config.overpass.path ?? join('osm', 'ways.json')), snapshot.ways.length, `${JSON.stringify(snapshot)}\n`);
-		} catch (error) {
-			result.failed.push({ name, error: (error as Error).message });
+	if (config.overpass) {
+		const spec = config.overpass;
+		const { ways, buildings } = osmNames(spec);
+		// The campus outline is downloaded once, by whichever source comes first.
+		let area: ResolvedArea | undefined;
+		const osm = async (name: string, download: (area: ResolvedArea) => Promise<{ path: string; count: number; data: unknown }>) => {
+			progress?.start(name);
+			try {
+				area ??= await resolveArea(spec, http(name));
+				const { path, count, data } = await download(area);
+				await record(name, join(outDir, path), count, `${JSON.stringify(data)}\n`);
+			} catch (error) {
+				result.failed.push({ name, error: (error as Error).message });
+			}
+		};
+		if (wanted(ways)) {
+			await osm(ways, async (where) => {
+				const data = await fetchOverpass(spec, where, retrievedAt, http(ways));
+				return { path: spec.path ?? join('osm', 'ways.json'), count: data.ways.length, data };
+			});
+		}
+		if (buildings && wanted(buildings)) {
+			await osm(buildings, async (where) => {
+				const data = await fetchOsmBuildings(spec, where, retrievedAt, http(buildings));
+				const path = typeof spec.buildings === 'object' ? spec.buildings.path : undefined;
+				return { path: path ?? join('osm', 'buildings.geojson'), count: data.features.length, data };
+			});
 		}
 	}
 
@@ -130,7 +157,7 @@ export async function runFetch(
 		};
 		// Keep the config's order; sources not fetched this time keep their old entries.
 		const before = new Map(index.layers.map((layer) => [layer.name, layer]));
-		index.layers = names.filter((name) => name !== (config.overpass?.name ?? OSM_NAME)).flatMap((name) => metas.get(name) ?? before.get(name) ?? []);
+		index.layers = names.flatMap((name) => metas.get(name) ?? before.get(name) ?? []);
 		await writeAtomic(indexPath, `${JSON.stringify(index, null, '\t')}\n`);
 		result.indexPath = indexPath;
 	}

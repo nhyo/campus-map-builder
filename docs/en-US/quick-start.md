@@ -64,6 +64,28 @@ campus-map-builder inspect raw/buildings.geojson --write
 - If the layer guess is wrong, name it with `--layer routes`.
 - The draft is a guess. Targets without evidence stay open; fill them in with the [configuration reference](configuration.md).
 
+### No data yet: download it from OpenStreetMap
+
+Search for the school on [openstreetmap.org](https://www.openstreetmap.org/), open the campus outline and note the `way/number` or `relation/number` at the end of the address. Put it in the config (the example is Peking University's Yanyuan campus), then download:
+
+```json
+{
+  "fetch": {
+    "overpass": {
+      "area": { "osm": "way/1330709889" },
+      "buildings": true
+    }
+  }
+}
+```
+
+```powershell
+campus-map-builder fetch --only osm-buildings
+campus-map-builder inspect sources/osm/buildings.geojson --write
+```
+
+Then go on to step 5. How complete the data is differs from school to school, and a public map must credit "© OpenStreetMap contributors".
+
 ## 5. Build and validate
 
 ```powershell

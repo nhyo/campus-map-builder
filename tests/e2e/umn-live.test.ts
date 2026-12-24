@@ -9,7 +9,7 @@
 // Live data changes, so only what should not change is asserted: the display layers
 // equal the bundled ones, the routing data passes validation with the same counts of
 // indoor records, and the fixed indoor routes plan the same. The full comparison goes
-// to the report (docs/*/umn-diff.md explains the differences of the last run).
+// to the report.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

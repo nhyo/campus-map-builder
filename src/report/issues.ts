@@ -36,8 +36,8 @@ const list = (values: unknown, max = 5): string => {
 export const WORDING = {
 	'input-read': {
 		message: {
-			'zh-CN': (p) => `无法读取输入文件：${p.reason}`,
-			en: (p) => `The input file cannot be read: ${p.reason}`
+			'zh-CN': (p) => `无法读取输入文件：${p.reason?.['zh-CN'] ?? p.reason}`,
+			en: (p) => `The input file cannot be read: ${p.reason?.en ?? p.reason}`
 		},
 		fix: { 'zh-CN': () => '检查路径和文件内容（必须是 GeoJSON FeatureCollection）。', en: () => 'Check the path and that the file is a GeoJSON FeatureCollection.' }
 	},
@@ -123,6 +123,16 @@ export const WORDING = {
 		fix: {
 			'zh-CN': () => '检查 fields.featureId；数据里确实没有 ID 时用 { "generate": "geometry-hash" }。',
 			en: () => 'Check fields.featureId; if the data has no ids use { "generate": "geometry-hash" }.'
+		}
+	},
+	'field-not-found': {
+		message: {
+			'zh-CN': (p) => `${p.field} 的映射读取 ${list(p.wanted)}，但这一层没有任何要素带这个字段${p.hint ? `（是不是 ${JSON.stringify(p.hint)}？）` : ''}。`,
+			en: (p) => `The ${p.field} mapping reads ${list(p.wanted)}, which no feature of this layer has${p.hint ? ` (did you mean ${JSON.stringify(p.hint)}?)` : ''}.`
+		},
+		fix: {
+			'zh-CN': (p) => `这一层的字段有：${list(p.available, 20)}。用 inspect 查看示例值。`,
+			en: (p) => `Fields of this layer: ${list(p.available, 20)}. Run inspect to see example values.`
 		}
 	},
 	'invalid-value': {

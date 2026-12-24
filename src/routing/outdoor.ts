@@ -2,7 +2,9 @@
 // building entrances that join it to the indoor network, and gaps between
 // disconnected indoor parts.
 
-import { readFile } from 'node:fs/promises';
+import { ConfigError } from '../config/load.ts';
+import { readFailure, readJsonFile } from '../json-file.ts';
+import { both } from '../text.ts';
 import type { Feature, FeatureCollection } from 'geojson';
 import { matchesWhere } from '../display/build.ts';
 import { coordKey, dist, encodePolyline, latLngId, lineLength, linesOf, mPerDegLng, ringsOf, round, samples, type Coord } from './geometry.ts';
@@ -38,10 +40,17 @@ export interface OutdoorWays {
 
 export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<OutdoorWays | null> {
 	if (!spec || spec.source === 'none') return null;
-	const data = JSON.parse(await readFile(spec.file, 'utf8'));
+	const problem = (zh: string, en: string) => new ConfigError([both(`routing.outdoor.file：${spec.file}：${zh}`, `routing.outdoor.file: ${spec.file}: ${en}`)]);
+	let data: any;
+	try {
+		data = await readJsonFile(spec.file);
+	} catch (error) {
+		const reason = readFailure(error);
+		throw problem(reason['zh-CN'], reason.en);
+	}
 	if (spec.source === 'osm-snapshot') {
 		const osm = data as OsmSnapshot;
-		if (!osm || typeof osm.nodes !== 'object' || !Array.isArray(osm.ways)) throw new Error(`${spec.file}: not an OSM snapshot (nodes, ways)`);
+		if (!osm || typeof osm.nodes !== 'object' || !Array.isArray(osm.ways)) throw problem('不是 OSM 快照（要有 nodes 和 ways，由 fetch 生成）', 'not an OSM snapshot (nodes and ways, as fetch writes it)');
 		return {
 			kind: 'osm',
 			vertices: new Map(Object.entries(osm.nodes).map(([id, c]) => [id, c as Coord])),
@@ -63,7 +72,7 @@ export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<Outdoo
 	}
 	// GeoJSON lines: vertices are positions; lines meet where they share a position.
 	const fc = data as FeatureCollection;
-	if (!fc || fc.type !== 'FeatureCollection') throw new Error(`${spec.file}: not a GeoJSON FeatureCollection`);
+	if (!fc || fc.type !== 'FeatureCollection') throw problem('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection');
 	const vertices = new Map<string, Coord>();
 	const idOf = new Map<string, string>();
 	const vertex = (c: number[]): string => {

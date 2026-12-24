@@ -2,10 +2,13 @@
 // paths, resolves paths against the config file's folder, checks the structure (JSON
 // Schema) and every mapping expression, and loads the lookup tables.
 
-import { readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Ajv2020 } from 'ajv/dist/2020.js';
+import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
+import type { Lang } from '../report/issues.ts';
+import { both, closest, type Bilingual } from '../text.ts';
 import { ExpressionError, checkExpression, type Expression } from '../mapping/expression.ts';
 import {
 	LAYERS,
@@ -24,11 +27,17 @@ const PRESETS_DIR = fileURLToPath(new URL('../../presets/', import.meta.url));
 const CONFIG_SCHEMA = fileURLToPath(new URL('../../schemas/config.schema.json', import.meta.url));
 
 export class ConfigError extends Error {
+	/** The problems in English. */
 	readonly problems: string[];
-	constructor(problems: string[]) {
-		super(`Configuration problems:\n- ${problems.join('\n- ')}`);
+	readonly localized: Bilingual[];
+	constructor(problems: Bilingual[]) {
+		super(`Configuration problems:\n- ${problems.map((p) => p.en).join('\n- ')}`);
 		this.name = 'ConfigError';
-		this.problems = problems;
+		this.localized = problems;
+		this.problems = problems.map((p) => p.en);
+	}
+	text(lang: Lang): string {
+		return `${lang === 'zh-CN' ? '配置有问题：' : 'Configuration problems:'}\n- ${this.localized.map((p) => p[lang]).join('\n- ')}`;
 	}
 }
 
@@ -84,31 +93,40 @@ export function deepMerge<T>(base: T, over: unknown): T {
 	return out as T;
 }
 
-const readJson = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
+/** Names of the built-in presets. */
+export async function presetNames(): Promise<string[]> {
+	const entries = await readdir(PRESETS_DIR, { withFileTypes: true });
+	return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
+}
 
 export async function readPreset(name: string): Promise<Record<string, unknown>> {
-	if (!/^[a-z0-9-]+$/.test(name)) throw new ConfigError([`preset "${name}": not a preset name`]);
+	if (!/^[a-z0-9-]+$/.test(name)) throw new ConfigError([both(`preset "${name}"：不是预设名称`, `preset "${name}": not a preset name`)]);
 	try {
-		const preset = await readJson(resolve(PRESETS_DIR, name, 'preset.json'));
+		const preset = await readJsonFile(resolve(PRESETS_DIR, name, 'preset.json'));
 		if (!isPlainObject(preset)) throw new Error('not an object');
 		delete preset.name;
 		delete preset.description;
 		return preset;
 	} catch (error) {
-		throw new ConfigError([`preset "${name}": cannot be read (${(error as Error).message})`]);
+		if (error instanceof JsonFileError && error.kind === 'missing') {
+			const names = await presetNames();
+			throw new ConfigError([both(`没有预设 "${name}"（现有：${names.join('、')}）`, `preset "${name}" does not exist (available: ${names.join(', ')})`)]);
+		}
+		const reason = readFailure(error);
+		throw new ConfigError([both(`preset "${name}"：${reason['zh-CN']}`, `preset "${name}": ${reason.en}`)]);
 	}
 }
 
-function substitute(text: string, vars: Record<string, string>, where: string, problems: string[]): string {
+function substitute(text: string, vars: Record<string, string>, where: string, problems: Bilingual[]): string {
 	return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => {
 		if (name in vars) return vars[name]!;
-		problems.push(`${where}: \${${name}} is not set (add it to "vars" or pass --var ${name}=<path>)`);
+		problems.push(both(`${where}：变量 \${${name}} 没有值（写进 "vars"，或加 --var ${name}=<路径>）`, `${where}: \${${name}} is not set (add it to "vars" or pass --var ${name}=<path>)`));
 		return whole;
 	});
 }
 
 /** Applies vars and resolves every `file` value (inputs, lookups, routing sources). */
-function resolveFiles(node: unknown, baseDir: string, vars: Record<string, string>, path: string, problems: string[]): unknown {
+function resolveFiles(node: unknown, baseDir: string, vars: Record<string, string>, path: string, problems: Bilingual[]): unknown {
 	if (Array.isArray(node)) return node.map((item, i) => resolveFiles(item, baseDir, vars, `${path}[${i}]`, problems));
 	if (!isPlainObject(node)) return node;
 	const out: Record<string, unknown> = {};
@@ -127,21 +145,48 @@ function resolveFiles(node: unknown, baseDir: string, vars: Record<string, strin
 }
 
 let schemaValidator: ReturnType<Ajv2020['compile']> | null = null;
-async function structureProblems(config: unknown): Promise<string[]> {
+function structureProblem(e: ErrorObject): Bilingual {
+	const path = e.instancePath.slice(1).replaceAll('/', '.');
+	const say = (zh: string, en: string) => both(`${path || '（最外层）'}：${zh}`, `${path || '(top level)'}: ${en}`);
+	switch (e.keyword) {
+		case 'additionalProperties': {
+			const key = (e.params as { additionalProperty: string }).additionalProperty;
+			const hint = closest(key, Object.keys((e.parentSchema as { properties?: object }).properties ?? {}));
+			return say(`不认识的键 "${key}"${hint ? `（是不是 "${hint}"？）` : ''}`, `${e.message} "${key}"${hint ? ` (did you mean "${hint}"?)` : ''}`);
+		}
+		case 'required':
+			return say(`缺少 "${(e.params as { missingProperty: string }).missingProperty}"`, e.message ?? '');
+		case 'type':
+			return say(`类型应当是 ${[(e.params as { type: string | string[] }).type].flat().join(' 或 ')}`, e.message ?? '');
+		case 'enum': {
+			const allowed = (e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v));
+			return say(`只能是 ${allowed.join('、')}`, `must be one of ${allowed.join(', ')}`);
+		}
+		case 'const': {
+			const allowed = JSON.stringify((e.params as { allowedValue: unknown }).allowedValue);
+			return say(`应当是 ${allowed}`, `must be ${allowed}`);
+		}
+		case 'oneOf':
+			return say('不符合任何一种允许的写法', 'matches none of the allowed forms');
+		case 'minLength':
+		case 'minItems':
+			return say('不能为空', 'must not be empty');
+		default:
+			return say(e.message ?? e.keyword, e.message ?? e.keyword);
+	}
+}
+
+async function structureProblems(config: unknown): Promise<Bilingual[]> {
 	if (!schemaValidator) {
-		const ajv = new Ajv2020({ strict: true, allErrors: true, allowUnionTypes: true });
-		schemaValidator = ajv.compile((await readJson(CONFIG_SCHEMA)) as object);
+		const ajv = new Ajv2020({ strict: true, allErrors: true, allowUnionTypes: true, verbose: true });
+		schemaValidator = ajv.compile((await readJsonFile(CONFIG_SCHEMA)) as object);
 	}
 	if (schemaValidator(config)) return [];
-	return (schemaValidator.errors ?? []).map((e) => {
-		const at = e.instancePath ? e.instancePath.slice(1).replaceAll('/', '.') : '(top level)';
-		const extra = e.keyword === 'additionalProperties' ? ` "${(e.params as { additionalProperty: string }).additionalProperty}"` : '';
-		return `${at}: ${e.message}${extra}`;
-	});
+	return (schemaValidator.errors ?? []).map(structureProblem);
 }
 
 /** Checked expressions of one layer; `failed` lists targets whose expression had a problem. */
-function layerFields(config: BuilderConfig, layer: LayerName, problems: string[]): { fields: LayerFields; failed: Set<TargetField> } {
+function layerFields(config: BuilderConfig, layer: LayerName, problems: Bilingual[]): { fields: LayerFields; failed: Set<TargetField> } {
 	const merged: FieldMap = { ...config.fields, ...config.layers?.[layer]?.fields };
 	const fields: LayerFields = {};
 	const failed = new Set<TargetField>();
@@ -153,23 +198,23 @@ function layerFields(config: BuilderConfig, layer: LayerName, problems: string[]
 		} catch (error) {
 			if (!(error instanceof ExpressionError)) throw error;
 			failed.add(target);
-			problems.push(error.message);
+			problems.push(both(error.zh, error.message));
 		}
 	}
 	return { fields, failed };
 }
 
-function checked(input: unknown, path: string, problems: string[]): Expression | null | undefined {
+function checked(input: unknown, path: string, problems: Bilingual[]): Expression | null | undefined {
 	try {
 		return checkExpression(input as never, path);
 	} catch (error) {
 		if (!(error instanceof ExpressionError)) throw error;
-		problems.push(error.message);
+		problems.push(both(error.zh, error.message));
 		return undefined;
 	}
 }
 
-function routingSection(config: BuilderConfig, problems: string[]): LoadedRouting | null {
+function routingSection(config: BuilderConfig, problems: Bilingual[]): LoadedRouting | null {
 	const routing = config.routing as RoutingConfig | undefined;
 	if (!routing) return null;
 	const sources: LoadedRouting['sources'] = {};
@@ -184,7 +229,7 @@ function routingSection(config: BuilderConfig, problems: string[]): LoadedRoutin
 			else fields[name] = expr;
 		}
 		for (const required of SOURCE_FIELDS[kind].required) {
-			if (!fields[required] && ok) problems.push(`routing.sources.${kind}: no mapping for ${required} (set routing.sources.${kind}.fields.${required})`);
+			if (!fields[required] && ok) problems.push(both(`routing.sources.${kind}：没有 ${required} 的映射（请设置 routing.sources.${kind}.fields.${required}）`, `routing.sources.${kind}: no mapping for ${required} (set routing.sources.${kind}.fields.${required})`));
 		}
 		const objectId = spec.objectId === undefined ? DEFAULT_OBJECT_ID : checked(spec.objectId, `routing.sources.${kind}.objectId`, problems);
 		sources[kind] = { inputs: spec.inputs, fields, objectId: objectId ?? DEFAULT_OBJECT_ID, noteName: spec.noteName, idPrefix: spec.idPrefix, note: spec.note };
@@ -199,7 +244,7 @@ function routingSection(config: BuilderConfig, problems: string[]): LoadedRoutin
 
 async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, unknown>> {
 	if ('values' in spec) return new Map(Object.entries(spec.values));
-	const data = await readJson(spec.file);
+	const data = await readJsonFile(spec.file);
 	let rows: unknown[] | null = null;
 	if (Array.isArray(data)) rows = data;
 	else if (isPlainObject(data) && data.type === 'FeatureCollection' && Array.isArray(data.features)) rows = data.features;
@@ -224,11 +269,11 @@ async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, u
 
 /** Turns a raw config object (already parsed) into a loaded config. */
 export async function resolveConfig(raw: unknown, baseDir: string, options: LoadOptions = {}): Promise<LoadedConfig> {
-	if (!isPlainObject(raw)) throw new ConfigError(['the configuration must be a JSON object']);
+	if (!isPlainObject(raw)) throw new ConfigError([both('配置必须是一个 JSON 对象', 'the configuration must be a JSON object')]);
 	let merged: Record<string, unknown> = raw;
 	if (typeof raw.preset === 'string') merged = deepMerge(await readPreset(raw.preset), raw);
 
-	const problems: string[] = [];
+	const problems: Bilingual[] = [];
 	const vars = { ...(merged.vars as Record<string, string> | undefined), ...options.vars };
 	const config = resolveFiles(merged, baseDir, vars, '', problems) as BuilderConfig;
 	problems.push(...(await structureProblems(config)));
@@ -236,7 +281,12 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 
 	const layers = LAYERS.filter((layer) => (config.inputs?.[layer]?.length ?? 0) > 0);
 	if (!layers.includes('buildings') && !layers.includes('routes')) {
-		problems.push('inputs: give at least "buildings" or "routes"');
+		problems.push(
+			both(
+				'inputs：至少要有 "buildings" 或 "routes"（用 inspect <文件> --write 加入数据文件）',
+				'inputs: give at least "buildings" or "routes" (add data files with inspect <file> --write)'
+			)
+		);
 	}
 	const fields = {} as Record<LayerName, LayerFields>;
 	for (const layer of LAYERS) {
@@ -245,19 +295,32 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		if (!layers.includes(layer)) continue;
 		for (const required of ['buildingId', 'floor'] as const) {
 			if (!fields[layer][required] && !checked.failed.has(required)) {
-				problems.push(`${layer}: no mapping for ${required} (set fields.${required})`);
+				problems.push(
+					both(
+						`${layer}：没有 ${required} 的映射（设置 layers.${layer}.fields.${required} 或 fields.${required}；inspect 会给出建议）`,
+						`${layer}: no mapping for ${required} (set layers.${layer}.fields.${required} or fields.${required}; inspect suggests one)`
+					)
+				);
 			}
 		}
 		if (LINE_LAYERS.has(layer) && !fields[layer].featureId && !checked.failed.has('featureId')) {
 			problems.push(
-				`${layer}: no mapping for featureId; lines need an id unique in the file (use { "generate": "geometry-hash" } if the data has none)`
+				both(
+					`${layer}：没有 featureId 的映射；线需要在本层唯一的 ID（数据里没有时用 { "generate": "geometry-hash" }）`,
+					`${layer}: no mapping for featureId; lines need an id unique in the file (use { "generate": "geometry-hash" } if the data has none)`
+				)
 			);
 		}
 	}
 
 	const routing = routingSection(config, problems);
 	if (routing && !layers.includes('routes') && !layers.includes('differentLevel')) {
-		problems.push('routing: the routing data is built from the network lines; give inputs.routes or inputs.differentLevel');
+		problems.push(
+			both(
+				'routing：路线数据由网络线生成，需要 inputs.routes 或 inputs.differentLevel；只要地图时删掉 routing 一节',
+				'routing: the routing data is built from the network lines; give inputs.routes or inputs.differentLevel, or remove the routing section for a map only'
+			)
+		);
 	}
 
 	const lookups = new Map<string, Map<string, unknown>>();
@@ -265,7 +328,8 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		try {
 			lookups.set(name, await loadLookup(name, spec));
 		} catch (error) {
-			problems.push(`lookups.${name}: ${(error as Error).message}`);
+			const reason = readFailure(error);
+			problems.push(both(`lookups.${name}：${reason['zh-CN']}`, `lookups.${name}: ${reason.en}`));
 		}
 	}
 	const used = new Set<string>();
@@ -280,7 +344,7 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		collect(source.objectId);
 	}
 	for (const expr of Object.values(routing?.segmentFields ?? {})) collect(expr);
-	for (const name of used) if (!config.lookups?.[name]) problems.push(`lookup "${name}" is used but not defined in "lookups"`);
+	for (const name of used) if (!config.lookups?.[name]) problems.push(both(`映射里用到了 lookup "${name}"，但 "lookups" 里没有定义`, `lookup "${name}" is used but not defined in "lookups"`));
 
 	if (problems.length) throw new ConfigError(problems);
 	return {
@@ -297,9 +361,16 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 export async function loadConfig(path: string, options: LoadOptions = {}): Promise<LoadedConfig> {
 	let raw: unknown;
 	try {
-		raw = await readJson(path);
+		raw = await readJsonFile(path);
 	} catch (error) {
-		throw new ConfigError([`${path}: cannot be read as JSON (${(error as Error).message})`]);
+		const reason = readFailure(error);
+		const missing = error instanceof JsonFileError && error.kind === 'missing';
+		throw new ConfigError([
+			both(
+				`${path}：${reason['zh-CN']}${missing ? '（用 init 新建配置，或用 --config 指定位置）' : ''}`,
+				`${path}: ${reason.en}${missing ? ' (create one with init, or name it with --config)' : ''}`
+			)
+		]);
 	}
 	return resolveConfig(raw, dirname(resolve(path)), options);
 }

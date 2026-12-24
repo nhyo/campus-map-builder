@@ -1,0 +1,102 @@
+# Quick start
+
+[简体中文](../zh-CN/quick-start.md) | **English**
+
+From one GeoJSON file of building outlines to a campus map site you can deploy.
+
+## 1. Install
+
+Needs Node.js 24 or later.
+
+```powershell
+git clone https://github.com/nhyo/campus-map-builder.git
+cd campus-map-builder
+npm install
+npm link
+```
+
+`npm link` points the `campus-map-builder` command at this checkout, so it works in any folder. Without a global command, use `node <checkout>/src/cli/main.ts` in place of `campus-map-builder`.
+
+## 2. Prepare the data
+
+| Layer | Content | Geometry |
+|---|---|---|
+| `buildings` | Building or floor outlines | Areas |
+| `hallways` | Hallway areas | Areas |
+| `routes` | Indoor network lines on one floor | Lines |
+| `differentLevel` | Network lines that change level | Lines |
+
+At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`.
+
+Building outlines alone make a display map, not routes. Routing data is built from the lines in `routes` or `differentLevel`; outdoor paths cannot replace them.
+
+## 3. Create the config
+
+```powershell
+campus-map-builder init my-campus --name "My Campus"
+cd my-campus
+```
+
+This creates `my-campus/campus-map.config.json`. `init` never overwrites a config. Put the data files in `my-campus/raw/`.
+
+## 4. Look at the fields and write the mapping
+
+```powershell
+campus-map-builder inspect raw/buildings.geojson
+```
+
+`inspect` lists how often each field is filled, how many different values it has and examples. It guesses the layer of the file and drafts a mapping, with the reason for each line. Check it, then write it to the config:
+
+```powershell
+campus-map-builder inspect raw/buildings.geojson --write
+```
+
+- With several layers, pass all files at once (`inspect raw/buildings.geojson raw/corridors.geojson`), so that `inspect` can check that they share building ids.
+- `--write` only fills gaps; existing mappings stay as they are.
+- If the layer guess is wrong, name it with `--layer routes`.
+- The draft is a guess. Targets without evidence stay open; fill them in with the [configuration reference](configuration.md).
+
+## 5. Build and validate
+
+```powershell
+campus-map-builder build
+campus-map-builder validate
+```
+
+The result is in `out/`. Open `out/report.md`, fix the errors and read the warnings. When there are errors no new data is written and earlier output is unchanged.
+
+For routes, add `"routing": {}` to the config and run `build` again. The [rules](rules.md) page describes the defaults.
+
+## 6. Generate the site
+
+```powershell
+campus-map-builder site --build
+npm run preview --prefix out/site
+```
+
+Open the address shown in the terminal. To publish it, see [deployment](deployment.md).
+
+## Using the built-in preset
+
+The UMN preset has its sources, mapping and rules ready:
+
+```powershell
+campus-map-builder init umn-map --preset umn
+cd umn-map
+campus-map-builder fetch
+campus-map-builder build
+campus-map-builder site --build
+```
+
+`fetch` downloads about 19 sources from the official services. The data has its own terms of use; do not commit it to a public repository.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "The coordinate system is …, not WGS 84" | Convert with `ogr2ogr -t_srs EPSG:4326` or QGIS |
+| "Coordinates look swapped" | Fix the data, or set `"normalize": { "fixAxisOrder": true }` |
+| "The mapping reads …, which no feature of this layer has" | The field name is wrong; the report lists the fields there are |
+| Layers "do not share building ids" | Map every layer to the same building code |
+| Duplicate `featureId` | Use a unique field, or `{ "generate": "geometry-hash" }` |
+| Use in a script | Add `--json`; exit codes are 0 ok, 1 data errors, 2 config or usage error, 3 internal error |

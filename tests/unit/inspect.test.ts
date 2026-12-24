@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { Feature } from 'geojson';
+import { starterConfig } from '../../src/cli/init.ts';
+import { resolveConfig } from '../../src/config/load.ts';
+import { profileFile } from '../../src/inspect/profile.ts';
+import { checkSharedIds, guessLayer, suggestFields } from '../../src/inspect/suggest.ts';
+import { formatLike, planUpdate } from '../../src/inspect/update.ts';
+import { evaluate, checkExpression } from '../../src/mapping/expression.ts';
+import { closest } from '../../src/text.ts';
+
+const CLI = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
+let dir: string;
+before(async () => {
+	dir = await mkdtemp(join(tmpdir(), 'cmb-inspect-'));
+});
+after(() => rm(dir, { recursive: true, force: true }));
+
+const square = (x: number) => ({ type: 'Polygon' as const, coordinates: [[[x, 30], [x + 0.001, 30], [x + 0.001, 30.001], [x, 30]]] });
+const line = (x: number) => ({ type: 'LineString' as const, coordinates: [[x, 30], [x + 0.001, 30.001]] });
+const features = (geometry: (x: number) => Feature['geometry'], rows: Record<string, unknown>[]): Feature[] =>
+	rows.map((properties, i) => ({ type: 'Feature', geometry: geometry(120 + i / 100), properties }));
+
+async function file(name: string, content: Feature[] | string): Promise<string> {
+	const path = join(dir, name);
+	await writeFile(path, typeof content === 'string' ? content : JSON.stringify({ type: 'FeatureCollection', features: content }));
+	return path;
+}
+const draft = async (name: string, content: Feature[]) => {
+	const profile = await profileFile(await file(name, content));
+	const guess = guessLayer(profile);
+	assert.ok(guess.layer, guess.reason.en);
+	return suggestFields(guess.layer, [profile]);
+};
+const expressionOf = (s: ReturnType<typeof suggestFields>, target: string) => s.fields.find((f) => f.target === target)?.expression;
+
+function cli(args: string[], cwd = dir): Promise<{ code: number; stdout: string; stderr: string }> {
+	return new Promise((done) => {
+		execFile(process.execPath, [CLI, ...args], { cwd }, (error, stdout, stderr) => done({ code: error ? Number(error.code) : 0, stdout, stderr }));
+	});
+}
+
+describe('guessLayer', () => {
+	it('uses the geometry, then the file name', async () => {
+		const layer = async (name: string, content: Feature[]) => guessLayer(await profileFile(await file(name, content))).layer;
+		assert.equal(await layer('outlines.geojson', features(square, [{}])), 'buildings');
+		assert.equal(await layer('corridors.geojson', features(square, [{}])), 'hallways');
+		assert.equal(await layer('lines.geojson', features(line, [{}])), 'routes');
+		assert.equal(await layer('stairs.geojson', features(line, [{}])), 'differentLevel');
+	});
+	it('keeps points and OpenStreetMap ways out of the display layers', async () => {
+		const points = await profileFile(await file('doors.geojson', features((x) => ({ type: 'Point', coordinates: [x, 30] }), [{}])));
+		assert.equal(guessLayer(points).layer, null);
+		const ways = await profileFile(await file('ways.geojson', features(line, [{ highway: 'footway' }])));
+		assert.equal(guessLayer(ways).layer, null);
+	});
+});
+
+describe('suggestFields', () => {
+	it('finds fields by name', async () => {
+		const s = await draft('a.geojson', features(line, [{ BLDG_CODE: 'A', Level: 1, OBJECTID: 7 }, { BLDG_CODE: 'B', Level: 2, OBJECTID: 8 }]));
+		assert.equal(expressionOf(s, 'buildingId'), 'BLDG_CODE');
+		assert.equal(expressionOf(s, 'floor'), 'Level');
+		assert.equal(expressionOf(s, 'featureId'), 'OBJECTID');
+	});
+	it('does not take the OpenStreetMap building type for a building id', async () => {
+		const s = await draft('osm.geojson', features(square, [
+			{ building: 'yes', osmId: 'way/1', name: 'Library' },
+			{ building: 'university', osmId: 'way/2', name: 'Gym' },
+			{ building: 'university', osmId: 'way/3', 'name:en': 'Hall' }
+		]));
+		assert.equal(expressionOf(s, 'buildingId'), 'osmId');
+		assert.deepEqual(expressionOf(s, 'floor'), { const: 'unspecified' });
+		assert.deepEqual(expressionOf(s, 'buildingName'), { firstOf: ['name', 'name:en'] });
+	});
+	it('splits a full code, also when its parts have their own fields', async () => {
+		const rows = [['01-165-04', '165', '04'], ['01-165-0B', '165', '0B'], ['02-322-10', '322', '10']];
+		const s = await draft('b.geojson', features(square, rows.map(([code, BUILDING, FLOOR]) => ({ SITE_BUILDING_FLOOR: code, BUILDING, FLOOR }))));
+		const values = (target: string) => rows.map(([code]) => evaluate(checkExpression(expressionOf(s, target), target), { properties: { SITE_BUILDING_FLOOR: code } }).value);
+		assert.deepEqual(values('buildingId'), ['01-165', '01-165', '02-322']);
+		assert.deepEqual(values('floor'), ['4', '0B', '10']);
+	});
+	it('does not read a room code or a date as building and floor', async () => {
+		const s = await draft('c.geojson', features(line, [{ FLOOR_ROOM: '1-2-3', DATE: '2024-01-05' }, { FLOOR_ROOM: '1-2-4', DATE: '2024-01-06' }]));
+		assert.equal(expressionOf(s, 'buildingId'), undefined);
+		assert.deepEqual(s.open.map((o) => o.target), ['buildingId', 'floor']);
+	});
+	it('generates line ids when no field is unique', async () => {
+		const s = await draft('d.geojson', features(line, [{ id: 1 }, { id: 1 }]));
+		assert.deepEqual(expressionOf(s, 'featureId'), { generate: 'geometry-hash' });
+	});
+	it('does not use a row id as the building when there are floors', async () => {
+		const s = await draft('e.geojson', features(square, [{ OBJECTID: 1, FLOOR: 1 }, { OBJECTID: 2, FLOOR: 2 }]));
+		assert.equal(expressionOf(s, 'buildingId'), undefined);
+	});
+	it('warns when two layers do not share building ids', async () => {
+		const areas = features(square, [{ BLDG: '212', FLOOR: 1 }]);
+		const lines = features(line, [{ BLDG: '01-212', FLOOR: 1 }]);
+		const pair = [{ suggestion: await draft('f.geojson', areas), features: areas }, { suggestion: await draft('g.geojson', lines), features: lines }];
+		assert.equal(checkSharedIds(pair).length, 1);
+		assert.equal(checkSharedIds([pair[0]!, pair[0]!]).length, 0);
+	});
+});
+
+describe('profileFile', () => {
+	it('reports projected and swapped coordinates, and other coordinate systems', async () => {
+		const at = (coordinates: number[]) => features(() => ({ type: 'Point', coordinates }), [{}]);
+		assert.match((await profileFile(await file('m.geojson', at([500000, 3300000])))).problems[0]!.en, /not degrees/);
+		assert.match((await profileFile(await file('s.geojson', at([30, 120])))).problems[0]!.en, /\[lat, lng\]/);
+		const crs = JSON.stringify({ type: 'FeatureCollection', crs: { properties: { name: 'EPSG:3857' } }, features: at([1, 1]) });
+		assert.match((await profileFile(await file('crs.geojson', crs))).problems[0]!.en, /EPSG:3857/);
+	});
+	it('ignores a byte order mark', async () => {
+		const path = await file('bom.geojson', `\ufeff${JSON.stringify({ type: 'FeatureCollection', features: features(square, [{}]) })}`);
+		assert.equal((await profileFile(path)).features.length, 1);
+	});
+});
+
+describe('planUpdate', () => {
+	const suggestion = async () => draft('h.geojson', features(square, [{ BLDG: 'A', FLOOR: 1, NAME: 'Hall' }]));
+	it('adds the file and only the mappings that are missing', async () => {
+		const raw = { network: { name: 'X' }, fields: { floor: 'OWN' } };
+		const update = planUpdate(raw, raw, dir, [await suggestion()]);
+		assert.deepEqual(update.config.inputs, { buildings: [{ file: 'h.geojson' }] });
+		assert.deepEqual(update.config.layers.buildings.fields, { buildingId: 'BLDG', buildingName: 'NAME' });
+		assert.deepEqual(update.config.fields, { floor: 'OWN' });
+		assert.deepEqual(raw, { network: { name: 'X' }, fields: { floor: 'OWN' } });
+		assert.equal(planUpdate(update.config, update.config, dir, [await suggestion()]).added.length, 0);
+	});
+	it('does not replace inputs that come from a preset', async () => {
+		const update = planUpdate({ preset: 'p' }, { inputs: { buildings: [{ file: 'other.geojson' }] } }, dir, [await suggestion()]);
+		assert.equal(update.added.length, 0);
+		assert.equal(update.kept.length, 1);
+	});
+	it('keeps the indentation and line ends of the file', () => {
+		assert.equal(formatLike('{\r\n\t"a": 1\r\n}\r\n', { a: 2 }), '{\r\n\t"a": 2\r\n}\r\n');
+	});
+});
+
+describe('init', () => {
+	it('writes only the difference to a preset, with its path variables', async () => {
+		const config = await starterConfig('x', { preset: 'umn' });
+		assert.deepEqual(config.vars, { UMN_SOURCES: 'sources' });
+		assert.equal('network' in config, false);
+		const loaded = await resolveConfig(config, dir);
+		assert.equal(loaded.config.network.name, 'Gopher Way');
+	});
+});
+
+describe('command line', () => {
+	it('goes from an empty folder to a valid data set, and never overwrites a config', async () => {
+		const campus = join(dir, 'campus');
+		assert.equal((await cli(['init', 'campus', '--name', 'Test'])).code, 0);
+		await mkdir(join(campus, 'raw'));
+		await writeFile(join(campus, 'raw', 'outlines.geojson'), JSON.stringify({ type: 'FeatureCollection', features: features(square, [{ BLDG: 'A', FLOOR: 1 }]) }));
+		assert.equal((await cli(['inspect', 'raw/outlines.geojson', '--write'], campus)).code, 0);
+		const before = await readFile(join(campus, 'campus-map.config.json'), 'utf8');
+		assert.equal((await cli(['init', 'campus'])).code, 2);
+		assert.equal(await readFile(join(campus, 'campus-map.config.json'), 'utf8'), before);
+		assert.equal((await cli(['build'], campus)).code, 0);
+		assert.equal((await cli(['validate'], campus)).code, 0);
+	});
+	it('explains usage and config errors in the chosen language, and as JSON', async () => {
+		const [typo, english, missing, json] = await Promise.all([
+			cli(['biuld']),
+			cli(['biuld', '--lang', 'en']),
+			cli(['build', '--config', 'none.json']),
+			cli(['build', '--config', 'none.json', '--json'])
+		]);
+		assert.equal(typo.code, 2);
+		assert.match(typo.stderr, /是不是 build/);
+		assert.match(english.stderr, /did you mean build/);
+		assert.match(missing.stderr, /文件不存在/);
+		const result = JSON.parse(json.stdout);
+		assert.equal(json.code, 2);
+		assert.equal(result.ok, false);
+		assert.equal(result.error.kind, 'config');
+	});
+	it('names a misspelt source field in the build output', async () => {
+		const path = await file('typo.json', JSON.stringify({ network: { name: 'T' }, inputs: { buildings: [{ file: 'typo.geojson' }] }, fields: { buildingId: 'BLDG_ID', floor: { const: '1' } }, output: { dir: 'typo-out' } }));
+		await file('typo.geojson', features(square, [{ BLDGID: 'A' }]));
+		assert.equal((await cli(['build', '--config', path])).code, 1);
+		const report = JSON.parse(await readFile(resolve(dir, 'typo-out/report.json'), 'utf8'));
+		assert.match(report.issues.find((i: { code: string }) => i.code === 'field-not-found').message, /did you mean "BLDGID"/);
+	});
+});
+
+describe('closest', () => {
+	it('finds near misses and nothing else', () => {
+		assert.equal(closest('buildingID', ['floor', 'buildingId']), 'buildingId');
+		assert.equal(closest('colour', ['floor', 'buildingId']), null);
+	});
+});

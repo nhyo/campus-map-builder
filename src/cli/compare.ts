@@ -7,6 +7,7 @@ import { differenceCounts, renderComparison, type ComparisonResult, type Validat
 import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
 import { LAYERS, LAYER_FILES } from '../config/types.ts';
 import { locateDataset, validateDataset, type DatasetLocation } from '../validate/dataset.ts';
+import { both } from '../text.ts';
 import { EXIT, UsageError, print, type CommonOptions } from './common.ts';
 
 /** A data set's own box: display features, routing nodes and the outdoor network's box, plus 300 m. */
@@ -43,9 +44,9 @@ export async function runCompare(
 	extra: { routes?: string; sample?: string; seed?: string; out?: string }
 ): Promise<number> {
 	const [first, second] = args;
-	if (!first || !second) throw new UsageError('compare needs two data set folders: compare <A> <B>');
+	if (!first || !second) throw new UsageError(both('compare 需要两个数据目录：compare <A> <B>', 'compare needs two data set folders: compare <A> <B>'));
 	const [dirA, dirB] = [resolve(first), resolve(second)];
-	for (const dir of [dirA, dirB]) if (!existsSync(dir)) throw new UsageError(`${dir} does not exist`);
+	for (const dir of [dirA, dirB]) if (!existsSync(dir)) throw new UsageError(both(`${dir} 不存在`, `${dir} does not exist`));
 	const [la, lb] = [locateDataset(dirA), locateDataset(dirB)];
 	const ra = la.routingDir ? readRoutingFiles(la.routingDir) : null;
 	const rb = lb.routingDir ? readRoutingFiles(lb.routingDir) : null;

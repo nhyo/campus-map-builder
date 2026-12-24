@@ -2,13 +2,14 @@
 // checks the result and returns the four FeatureCollections of data format 2.x
 // (buildings, hallways, routes, different-level) with a list of issues.
 
-import { readFile } from 'node:fs/promises';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { LayerFields, LoadedConfig } from '../config/load.ts';
 import { LAYERS, LINE_LAYERS, type Bounds, type FloorEntry, type LayerName, type Scalar } from '../config/types.ts';
 import { BoundsBuilder, expandBounds, insideBounds, positionsOf, type Position } from '../geo/basic.ts';
+import { readFailure, readJsonFile } from '../json-file.ts';
 import { evaluate, isEmpty, type EvaluationContext, type Expression } from '../mapping/expression.ts';
 import { IssueList, type FeatureRef, type IssueCode, type Severity } from '../report/issues.ts';
+import { both, closest } from '../text.ts';
 import { createSchemaValidators } from '../validate/schemas.ts';
 
 export const DEFAULT_BOUNDS_MARGIN_METERS = 300;
@@ -240,14 +241,14 @@ async function readLayerFiles(loaded: LoadedConfig, layer: LayerName, grouped: G
 		stats.files += 1;
 		let data: unknown;
 		try {
-			data = JSON.parse(await readFile(input.file, 'utf8'));
+			data = (await readJsonFile(input.file));
 		} catch (error) {
-			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: (error as Error).message });
+			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: readFailure(error) });
 			continue;
 		}
 		const fc = data as Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } };
 		if (!fc || fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
-			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: 'not a GeoJSON FeatureCollection' });
+			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: both('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection') });
 			continue;
 		}
 		const crs = fc.crs?.properties?.name;
@@ -386,6 +387,23 @@ export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBui
 			if (feature.id !== undefined) result.id = feature.id;
 			origin.set(result, source);
 			collections[layer].features.push(result);
+		}
+
+		// A mapping whose source fields occur nowhere in the layer: most likely a misspelt name.
+		if (sources.length) {
+			const present = new Set<string>();
+			for (const { feature } of sources) for (const key of Object.keys(feature?.properties ?? {})) present.add(key);
+			for (const target of NEUTRAL_KEYS) {
+				if (target === 'featureId' && !isLine) continue;
+				const wanted = [...fieldsOf(fields[target])];
+				if (!wanted.length || wanted.some((name) => present.has(name) || present.has(name.split('.')[0]!))) continue;
+				issues.add({
+					code: 'field-not-found',
+					severity: 'warning',
+					layer,
+					params: { field: target, wanted, hint: closest(wanted[0]!, present), available: [...present].sort() }
+				});
+			}
 		}
 
 		if (fixes.duplicates) grouped.add('duplicate-points', 'info', layer, undefined, null, undefined, { count: fixes.duplicates }, true);

@@ -6,6 +6,7 @@ import { loadConfig } from '../config/load.ts';
 import { folderSize, generateSite, libraryDataInSite, siteConfig } from '../site/generate.ts';
 import { PROJECT_RULES } from '../routing/settings.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
+import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, versions, type CommonOptions } from './common.ts';
 
 function run(command: string, args: string[], cwd: string, quiet = false): Promise<number> {
@@ -21,7 +22,7 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	const loaded = await loadConfig(options.config, { vars: options.vars });
 	const infoPath = join(loaded.outputDir, BUILD_INFO_FILE);
 	if (!existsSync(infoPath)) {
-		throw new UsageError(t(options.lang, `没有找到 ${infoPath}，请先运行 build。`, `${infoPath} not found: run build first.`));
+		throw new UsageError(both(`没有找到 ${infoPath}，请先运行 build。`, `${infoPath} not found: run build first.`));
 	}
 	const info = JSON.parse(await readFile(infoPath, 'utf8')) as BuildInfo;
 	const { builder } = versions();

@@ -12,6 +12,7 @@
 // Empty means undefined, null, or a string that is blank once trimmed.
 
 import { createHash } from 'node:crypto';
+import { closest } from '../text.ts';
 
 export type Transform =
 	| 'trim'
@@ -80,8 +81,11 @@ export function isEmpty(value: unknown): boolean {
 
 export class ExpressionError extends Error {
 	readonly path: string;
-	constructor(path: string, message: string) {
+	/** The same message in Chinese. */
+	readonly zh: string;
+	constructor(path: string, message: string, zh: string) {
 		super(`${path}: ${message}`);
+		this.zh = `${path}：${zh}`;
 		this.name = 'ExpressionError';
 		this.path = path;
 	}
@@ -94,7 +98,7 @@ function regex(source: string, path: string): RegExp {
 		try {
 			re = new RegExp(source);
 		} catch (error) {
-			throw new ExpressionError(path, `invalid regular expression ${JSON.stringify(source)}: ${(error as Error).message}`);
+			throw new ExpressionError(path, `invalid regular expression ${JSON.stringify(source)}: ${(error as Error).message}`, `正则表达式 ${JSON.stringify(source)} 无效：${(error as Error).message}`);
 		}
 		regexCache.set(source, re);
 	}
@@ -108,53 +112,56 @@ function regex(source: string, path: string): RegExp {
 export function checkExpression(input: unknown, path: string): Expression | null {
 	if (input === null) return null;
 	if (typeof input === 'string') {
-		if (!input) throw new ExpressionError(path, 'field name is empty');
+		if (!input) throw new ExpressionError(path, 'field name is empty', '字段名是空的');
 		return { field: input };
 	}
 	if (typeof input !== 'object' || Array.isArray(input)) {
-		throw new ExpressionError(path, 'expected a field name, an expression object or null');
+		throw new ExpressionError(path, 'expected a field name, an expression object or null', '应当是字段名、表达式对象或 null');
 	}
 	const expr = input as Record<string, unknown>;
 	for (const key of Object.keys(expr)) {
-		if (!EXPRESSION_KEYS.has(key)) throw new ExpressionError(path, `unknown key "${key}"`);
+		if (!EXPRESSION_KEYS.has(key)) {
+			const hint = closest(key, EXPRESSION_KEYS);
+			throw new ExpressionError(path, `unknown key "${key}"${hint ? ` (did you mean "${hint}"?)` : ''}`, `不认识的键 "${key}"${hint ? `（是不是 "${hint}"？）` : ''}`);
+		}
 	}
 	const bases = ['field', 'const', 'firstOf', 'generate'].filter((key) => key in expr);
 	if (bases.length !== 1) {
-		throw new ExpressionError(path, 'needs exactly one of field, const, firstOf, generate');
+		throw new ExpressionError(path, 'needs exactly one of field, const, firstOf, generate', 'field、const、firstOf、generate 必须写且只能写一个');
 	}
 	if ('field' in expr && (typeof expr.field !== 'string' || !expr.field)) {
-		throw new ExpressionError(path, 'field must be a non-empty string');
+		throw new ExpressionError(path, 'field must be a non-empty string', 'field 必须是非空字符串');
 	}
 	if ('generate' in expr && expr.generate !== 'geometry-hash') {
-		throw new ExpressionError(path, 'generate must be "geometry-hash"');
+		throw new ExpressionError(path, 'generate must be "geometry-hash"', 'generate 只能是 "geometry-hash"');
 	}
 	let firstOf: Expression[] | undefined;
 	if ('firstOf' in expr) {
 		if (!Array.isArray(expr.firstOf) || expr.firstOf.length === 0) {
-			throw new ExpressionError(path, 'firstOf must be a non-empty array');
+			throw new ExpressionError(path, 'firstOf must be a non-empty array', 'firstOf 必须是非空数组');
 		}
 		firstOf = expr.firstOf.map((branch, i) => {
-			if (branch === null) throw new ExpressionError(`${path}.firstOf[${i}]`, 'a branch cannot be null');
+			if (branch === null) throw new ExpressionError(`${path}.firstOf[${i}]`, 'a branch cannot be null', '分支不能是 null');
 			return checkExpression(branch, `${path}.firstOf[${i}]`)!;
 		});
 	}
 	if ('transform' in expr) {
-		if (!Array.isArray(expr.transform)) throw new ExpressionError(path, 'transform must be an array');
+		if (!Array.isArray(expr.transform)) throw new ExpressionError(path, 'transform must be an array', 'transform 必须是数组');
 		expr.transform.forEach((step, i) => checkTransform(step, `${path}.transform[${i}]`));
 	}
 	if ('match' in expr) {
-		if (typeof expr.match !== 'string') throw new ExpressionError(path, 'match must be a string');
+		if (typeof expr.match !== 'string') throw new ExpressionError(path, 'match must be a string', 'match 必须是字符串');
 		regex(expr.match, `${path}.match`);
 	}
 	if ('value' in expr) {
-		if (!('match' in expr)) throw new ExpressionError(path, 'value needs match');
-		if (typeof expr.value !== 'string') throw new ExpressionError(path, 'value must be a string');
+		if (!('match' in expr)) throw new ExpressionError(path, 'value needs match', 'value 要和 match 一起用');
+		if (typeof expr.value !== 'string') throw new ExpressionError(path, 'value must be a string', 'value 必须是字符串');
 	}
 	if ('map' in expr && (typeof expr.map !== 'object' || expr.map === null || Array.isArray(expr.map))) {
-		throw new ExpressionError(path, 'map must be an object');
+		throw new ExpressionError(path, 'map must be an object', 'map 必须是对象');
 	}
 	for (const key of ['lookup', 'prefix', 'suffix'] as const) {
-		if (key in expr && typeof expr[key] !== 'string') throw new ExpressionError(path, `${key} must be a string`);
+		if (key in expr && typeof expr[key] !== 'string') throw new ExpressionError(path, `${key} must be a string`, `${key} 必须是字符串`);
 	}
 	return firstOf ? ({ ...expr, firstOf } as Expression) : (expr as Expression);
 }
@@ -165,32 +172,32 @@ type CheckedBranches = Expression & { firstOf?: Expression[] };
 function checkTransform(step: unknown, path: string): void {
 	if (typeof step === 'string') {
 		if (!['trim', 'upper', 'lower', 'collapseSpaces'].includes(step)) {
-			throw new ExpressionError(path, `unknown transform "${step}"`);
+			throw new ExpressionError(path, `unknown transform "${step}"`, `不认识的 transform "${step}"`);
 		}
 		return;
 	}
 	if (!step || typeof step !== 'object' || Array.isArray(step) || Object.keys(step).length !== 1) {
-		throw new ExpressionError(path, 'a transform is a name or an object with one key');
+		throw new ExpressionError(path, 'a transform is a name or an object with one key', 'transform 的每一步是一个名称，或只有一个键的对象');
 	}
 	const [key, arg] = Object.entries(step)[0]!;
 	switch (key) {
 		case 'padStart':
 			if (!Array.isArray(arg) || typeof arg[0] !== 'number' || typeof arg[1] !== 'string' || !arg[1]) {
-				throw new ExpressionError(path, 'padStart takes [length, "fill"]');
+				throw new ExpressionError(path, 'padStart takes [length, "fill"]', 'padStart 的写法是 [长度, "填充字符"]');
 			}
 			return;
 		case 'replace':
 			if (!Array.isArray(arg) || typeof arg[0] !== 'string' || typeof arg[1] !== 'string') {
-				throw new ExpressionError(path, 'replace takes ["pattern", "replacement"]');
+				throw new ExpressionError(path, 'replace takes ["pattern", "replacement"]', 'replace 的写法是 ["正则", "替换成"]');
 			}
 			regex(arg[0], path);
 			return;
 		case 'toNumber':
 		case 'toString':
-			if (arg !== true) throw new ExpressionError(path, `${key} takes true`);
+			if (arg !== true) throw new ExpressionError(path, `${key} takes true`, `${key} 的值只能是 true`);
 			return;
 		default:
-			throw new ExpressionError(path, `unknown transform "${key}"`);
+			throw new ExpressionError(path, `unknown transform "${key}"`, `不认识的 transform "${key}"`);
 	}
 }
 
@@ -289,7 +296,7 @@ export function evaluate(
 	}
 	if (expr.lookup !== undefined && !isEmpty(value)) {
 		const table = context.lookups?.get(expr.lookup);
-		if (!table) throw new ExpressionError('lookup', `unknown lookup table "${expr.lookup}"`);
+		if (!table) throw new ExpressionError('lookup', `unknown lookup table "${expr.lookup}"`, `没有名为 "${expr.lookup}" 的 lookup 表`);
 		value = table.get(String(value));
 	}
 	if (!isEmpty(value) && (expr.prefix !== undefined || expr.suffix !== undefined)) {

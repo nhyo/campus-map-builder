@@ -23,6 +23,10 @@ Map application or static site
 
 ## Documentation
 
+- [Quick start](docs/en-US/quick-start.md): from one GeoJSON file to a site you can deploy.
+- [Configuration reference](docs/en-US/configuration.md): every option of `campus-map.config.json` and how to write mappings.
+- [Routing rules](docs/en-US/rules.md): rule switches, distance thresholds and time estimates.
+- [Deployment](docs/en-US/deployment.md): Vercel, Netlify, GitHub Pages.
 - [Design document](DESIGN.md): architecture, data-processing rules, and routing rules.
 - [简体中文 README](README.md): Chinese project documentation.
 
@@ -33,7 +37,11 @@ Node.js 24 or newer is required.
 ```powershell
 npm install
 
-# Fetch the raw sources listed by the configuration or preset
+# Create a config, look at the data's fields and write a draft mapping
+npm run cli -- init . --name "My Campus"
+npm run cli -- inspect raw/buildings.geojson --write
+
+# Fetch the raw sources listed by the configuration or preset (skip with local files)
 npm run cli -- fetch --config campus-map.config.json --out sources
 
 # Build display data, routing data, and reports from local snapshots
@@ -75,6 +83,22 @@ my-campus/
 `fetch` is the only command that accesses the network. `build` reads the configured snapshots. Raw data has its own licenses and terms of use and normally should not be committed to the builder repository.
 
 ## Commands
+
+### `init`
+
+```text
+campus-map-builder init [dir] [--preset umn] [--name name]
+```
+
+Creates `campus-map.config.json` and never overwrites an existing one. With a preset it holds only what you override.
+
+### `inspect`
+
+```text
+campus-map-builder inspect <file...> [--layer layer] [--write] [--config path]
+```
+
+Lists the fields of GeoJSON files with how often they are filled and examples, guesses the layer, drafts a mapping and checks that layers share building ids. `--write` adds the draft to the config; it only fills gaps.
 
 ### `fetch`
 

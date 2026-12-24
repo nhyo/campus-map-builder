@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Lang } from '../report/issues.ts';
+import type { Bilingual } from '../text.ts';
 
 export const EXIT = { ok: 0, dataErrors: 1, usage: 2 } as const;
 
@@ -10,7 +11,14 @@ export interface CommonOptions {
 	json: boolean;
 }
 
-export class UsageError extends Error {}
+/** A wrong command line; exit code 2. */
+export class UsageError extends Error {
+	readonly text: Bilingual;
+	constructor(text: Bilingual) {
+		super(text.en);
+		this.text = text;
+	}
+}
 
 /** Picks the Chinese or English text. */
 export const t = (lang: Lang, zh: string, en: string): string => (lang === 'zh-CN' ? zh : en);

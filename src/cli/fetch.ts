@@ -2,6 +2,7 @@ import { relative, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
 import { overpassQuery } from '../fetch/overpass.ts';
 import { runFetch, sourceNames } from '../fetch/run.ts';
+import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
 
 /**
@@ -12,12 +13,17 @@ export async function runFetchCommand(options: CommonOptions, extra: { out?: str
 	const L = options.lang;
 	const loaded = await loadConfig(options.config, { vars: options.vars });
 	const config = loaded.config.fetch;
-	if (!config) throw new UsageError(t(L, '配置里没有 fetch 一节（要抓取的数据源）。', 'The config has no fetch section (sources to download).'));
+	if (!config) throw new UsageError(both('配置里没有 fetch 一节（要抓取的数据源）。', 'The config has no fetch section (sources to download).'));
 	const outDir = resolve(loaded.baseDir, extra.out ?? 'sources');
 	const only = extra.only?.split(',').map((s) => s.trim()).filter(Boolean);
 	const names = sourceNames(config);
 	const rel = (p: string) => relative(process.cwd(), p) || '.';
 	const portable = (p: string) => relative(loaded.baseDir, p).replaceAll('\\', '/') || '.';
+
+	const unknown = (only ?? []).filter((name) => !names.includes(name));
+	if (unknown.length) {
+		throw new UsageError(both(`--only：没有数据源 ${unknown.join('、')}；配置里有 ${names.join('、')}`, `--only: unknown source(s) ${unknown.join(', ')}; the config lists ${names.join(', ')}`));
+	}
 
 	if (extra.dryRun) {
 		if (options.json) {

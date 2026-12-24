@@ -1,11 +1,12 @@
 // Reads the routing source layers: GeoJSON files with their where filters, mapped fields
 // and provenance (layer, source name, id, dates).
 
-import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { LoadedConfig, LoadedSource } from '../config/load.ts';
 import { WGS84_NAMES, matchesWhere } from '../display/build.ts';
+import { readFailure, readJsonFile } from '../json-file.ts';
+import { both } from '../text.ts';
 import { evaluate, isEmpty, type EvaluationContext } from '../mapping/expression.ts';
 import type { IssueList } from '../report/issues.ts';
 import { SOURCE_FIELDS, SOURCE_KINDS, type RoutingInputSpec, type SourceKind } from './settings.ts';
@@ -89,13 +90,13 @@ async function readSource(
 		const layer = layerNameOf(input);
 		let data: Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } };
 		try {
-			data = JSON.parse(await readFile(input.file, 'utf8'));
+			data = (await readJsonFile(input.file)) as typeof data;
 		} catch (error) {
-			issues.add({ code: 'input-read', severity: 'error', layer: `routing.${kind}`, file: input.file, params: { reason: (error as Error).message } });
+			issues.add({ code: 'input-read', severity: 'error', layer: `routing.${kind}`, file: input.file, params: { reason: readFailure(error) } });
 			continue;
 		}
 		if (!data || data.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
-			issues.add({ code: 'input-read', severity: 'error', layer: `routing.${kind}`, file: input.file, params: { reason: 'not a GeoJSON FeatureCollection' } });
+			issues.add({ code: 'input-read', severity: 'error', layer: `routing.${kind}`, file: input.file, params: { reason: both('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection') } });
 			continue;
 		}
 		const crs = data.crs?.properties?.name;

@@ -8,6 +8,7 @@ import { BoundsBuilder, expandBounds } from '../geo/basic.ts';
 import { writeDisplayData } from '../display/write.ts';
 import type { Bounds } from '../config/types.ts';
 import type { ReportSection } from '../report/write.ts';
+import { issueText } from '../report/issues.ts';
 import { renderJson, writeReport } from '../report/write.ts';
 import { buildRoutingData, writeRoutingData } from '../routing/build.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
@@ -204,7 +205,18 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 				if (s.files) print(`${layer.padEnd(15)} ${String(s.output).padStart(6)} ${t(L, '个要素', 'features')}${s.skipped ? t(L, `（跳过 ${s.skipped}）`, ` (${s.skipped} skipped)`) : ''}`);
 			}
 			print(t(L, `错误 ${result.issues.count('error')}，警告 ${result.issues.count('warning')}，提示 ${result.issues.count('info')}`, `${result.issues.count('error')} errors, ${result.issues.count('warning')} warnings, ${result.issues.count('info')} notes`));
-			print(`${t(L, '数据', 'Data')}: ${rel(join(loaded.outputDir, 'data'))}`);
+			const failures = result.issues.items.filter((issue) => issue.severity === 'error' && !issue.autoFixed);
+			// A misspelt field name is the cause of the errors that follow from it: show it first.
+			if (failures.length) failures.unshift(...result.issues.items.filter((issue) => issue.code === 'field-not-found'));
+			for (const issue of failures.slice(0, 5)) {
+				const text = issueText(issue, L);
+				const at = [issue.layer, issue.file && rel(issue.file)].filter(Boolean).join(' · ');
+				print(`  ${issue.severity === 'error' ? '✗' : '!'} ${at ? `${at}: ` : ''}${text.message}`);
+				if (text.fix) print(`    → ${text.fix}`);
+			}
+			if (failures.length > 5) print(t(L, `  还有 ${failures.length - 5} 条，见报告`, `  ${failures.length - 5} more in the report`));
+			if (failures.length) print(t(L, '数据没有写出（原有的数据保持不变）。', 'No data was written (earlier output is unchanged).'));
+			else print(`${t(L, '数据', 'Data')}: ${rel(join(loaded.outputDir, 'data'))}`);
 			print(`${t(L, '报告', 'Report')}: ${rel(finalReport.markdown)}`);
 		}
 		return result.issues.hasErrors ? EXIT.dataErrors : EXIT.ok;

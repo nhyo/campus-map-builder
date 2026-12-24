@@ -122,7 +122,7 @@ describe('resolveConfig', () => {
 
 	it('rejects an unknown preset', async () => {
 		const found = await problems({ ...minimal(), preset: 'nowhere' });
-		assert.match(found[0]!, /preset "nowhere": cannot be read/);
+		assert.match(found[0]!, /preset "nowhere" does not exist \(available: umn\)/);
 	});
 });
 
@@ -132,6 +132,6 @@ describe('loadConfig', () => {
 		await writeFile(path, JSON.stringify(minimal()));
 		assert.equal((await loadConfig(path)).baseDir, dir);
 		await writeFile(path, '{ not json');
-		await assert.rejects(loadConfig(path), (error: ConfigError) => /cannot be read as JSON/.test(error.problems[0]!));
+		await assert.rejects(loadConfig(path), (error: ConfigError) => /not valid JSON/.test(error.problems[0]!));
 	});
 });

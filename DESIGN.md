@@ -370,9 +370,10 @@ my-campus/
 ```
 campus-map-builder init [dir] [--preset umn] [--name "<网络名称>"]
     生成 campus-map.config.json 骨架（有 --preset 时只写覆盖部分）
-campus-map-builder inspect <file...> [--write] [--config path]
-    列出字段、类型、非空比例、示例值，猜测编码模式（例如 "01-165-04" 形式），
-    输出映射草稿；加 --write 时把草稿写进配置文件（只补空缺的映射，不覆盖已有的，先显示改动）。
+campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
+    列出字段、类型、非空比例、示例值，猜测图层和编码模式（例如 "01-165-04" 形式），
+    输出映射草稿和每条的依据，并检查各图层的 buildingId 是否一致；加 --write 时把草稿写进配置
+    （写到 layers.<图层>.fields，只补空缺，不覆盖已有的映射，并列出改动）。没有依据的映射留空，不猜。
     提示词里的 map-fields 就是这个命令，不另设别名
 campus-map-builder build [--config path] [--display-only] [--var K=V]
     显示数据 + 路线数据 + 报告；自动执行 validate
@@ -387,7 +388,7 @@ campus-map-builder site [--config path] [--build]
     生成网站
 ```
 
-退出码：0 成功；1 数据有错误；2 配置或参数错误。所有命令有 `--json`（机器可读结果）和 `--lang zh-CN|en`（报告语言）。
+退出码：0 成功；1 数据有错误；2 配置或参数错误；3 内部错误。所有命令有 `--json`（机器可读结果）和 `--lang zh-CN|en`（报告语言）。
 
 ## 8. 需要库支持的改动（清单，交给你决定，不在本项目绕过）
 
@@ -462,7 +463,7 @@ campus-map-builder site [--config path] [--build]
 - 单元测试：每条规则用最小的手工数据（几条线、几个点）测试，包括不同纬度下的阈值。
 - **验收**：
   1. UMN 和第二套数据的路线数据都通过全部 Schema 和 `validateRouteData`（自己的 `bounds`、`knownSegmentIds`）。
-  2. UMN：按 §9 决定 2 的标准（含 `buildings.json` 建筑 ID 集合一致、`validatePlannedRoute`、`full-external-fallback` 原因），附与库数据的差异说明（`docs/…/umn-diff.md`），其中也写明显示数据验收的限制；`projectRules` 应与库数据完全一致。
+  2. UMN：按 §9 决定 2 的标准（含 `buildings.json` 建筑 ID 集合一致、`validatePlannedRoute`、`full-external-fallback` 原因），与库数据的差异要逐项说明；`projectRules` 应与库数据完全一致。
   3. 第二套数据：至少三条已知路线（同楼跨层、跨楼经网络、经室外路，看数据里有哪些）的规划结果符合预期；`networkNameOf` 返回这套数据自己的网络名称，步骤说明里用的也是这个名字。
   4. 浏览器里，UMN 和第二套数据的网站都能规划并画出路线。
 
@@ -470,6 +471,8 @@ campus-map-builder site [--config path] [--build]
 - `init`、`inspect`（含 `--write`）、`--json`、错误信息打磨；发布方式（默认只发 GitHub Release）在这一阶段确定；中英文文档（快速开始、配置参考、规则说明、部署到 Vercel 的步骤）。
 - **验收**：在一个空目录里按文档从零走完第二套数据：`init` → `inspect` → 写配置 → `build` → `site --build` → 本地预览；部署步骤写清（是否实际部署到 Vercel 由你决定）。
 - 网页界面（上传、映射、预览、下载）等 CLI 稳定后单独出设计再确认。
+- **完成情况（2026-12-23）**：`init`、`inspect`、中英双语的错误信息（`--json` 时也输出错误对象）、四篇中英文文档都已完成；用 ZJUT 屏峰校区的建筑轮廓从空目录走完 `init` → `inspect --write` → `build` → `validate` → `site --build` → 浏览器预览。
+- **还没完成**：第二套数据的路线验收（缺室内通道线）；发布方式。实测 `npm pack` 得到的 tgz 安装后不能运行：Node 不对 `node_modules` 里的 `.ts` 文件做类型剥离（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）。目前用 clone + `npm link`；要发布可安装的 tgz，得先加一步编译成 JavaScript。
 
 ### 阶段 B：抓取 UMN 数据并完整重现库自带的数据（2026-12-10 完成）
 
@@ -480,5 +483,5 @@ campus-map-builder site [--config path] [--build]
 - **B3 显示数据**：`compare` 命令；四层端到端，与库逐要素一致。
 - **B4 路线数据**：§5.2 的阶段 B 选项；离线（库的 `data/sources`）结果每条记录与库一致，固定路线和 50 对随机建筑的规划完全相同。
 - **B5 生成信息**：写进 `build.json` 和报告；`manifest.generator` 请库在 2.1.0 加入（§8 第 6 条）。
-- **验收和报告**：`tests/e2e/umn-display.test.ts`、`umn-routing.test.ts`（离线，需要 `UMN_CAMPUS_MAP_REPO`）、`umn-live.test.ts`（在线，需要 `CMB_LIVE_FETCH=1`）。比对报告和差异归类见 `docs/zh-CN/umn-diff.md`、`docs/en-US/umn-diff.md`。
+- **验收和报告**：`tests/e2e/umn-display.test.ts`、`umn-routing.test.ts`（离线，需要 `UMN_CAMPUS_MAP_REPO`）、`umn-live.test.ts`（在线，需要 `CMB_LIVE_FETCH=1`）。比对报告用 `compare --out` 重新生成。
 

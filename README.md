@@ -23,6 +23,10 @@
 
 ## 文档
 
+- [快速开始](docs/zh-CN/quick-start.md)：从一份 GeoJSON 到可部署的网站。
+- [配置参考](docs/zh-CN/configuration.md)：`campus-map.config.json` 的全部选项和映射写法。
+- [路线规则](docs/zh-CN/rules.md)：规则开关、距离阈值和时间估计。
+- [部署](docs/zh-CN/deployment.md)：Vercel、Netlify、GitHub Pages。
 - [设计文档](DESIGN.md)：架构、数据处理规则和路线构建规则。
 - [English README](README.en.md)：英文项目说明。
 
@@ -33,7 +37,11 @@
 ```powershell
 npm install
 
-# 抓取配置或 preset 中列出的原始数据
+# 新建配置，查看数据字段并写入映射草稿
+npm run cli -- init . --name "我的校区"
+npm run cli -- inspect raw/buildings.geojson --write
+
+# 抓取配置或 preset 中列出的原始数据（使用本地文件时跳过）
 npm run cli -- fetch --config campus-map.config.json --out sources
 
 # 从本地快照生成显示数据、路线数据和报告
@@ -75,6 +83,22 @@ my-campus/
 `fetch` 是唯一会访问网络的命令；`build` 只读取配置指定的快照。原始数据有各自的许可和使用条款，通常不应提交到 builder 仓库。
 
 ## 命令
+
+### `init`
+
+```text
+campus-map-builder init [dir] [--preset umn] [--name 名称]
+```
+
+新建 `campus-map.config.json`，不会覆盖已有的配置。使用预设时只写需要覆盖的部分。
+
+### `inspect`
+
+```text
+campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
+```
+
+列出 GeoJSON 的字段、非空比例和示例值，猜测图层并起草映射，同时检查各图层的建筑编号是否一致。`--write` 把草稿写进配置，只补空缺，不改已有的映射。
 
 ### `fetch`
 

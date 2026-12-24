@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
 import type { Bounds } from '../config/types.ts';
+import { both } from '../text.ts';
 import { renderJson, renderMarkdown } from '../report/write.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
@@ -10,9 +11,9 @@ import { EXIT, UsageError, print, type CommonOptions } from './common.ts';
 
 function parseBounds(text: string): Bounds {
 	const parts = text.split(',').map((v) => Number(v.trim()));
-	if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) throw new UsageError('--bounds needs south,west,north,east');
+	if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) throw new UsageError(both('--bounds 的写法是 南,西,北,东（十进制度）', '--bounds needs south,west,north,east'));
 	const [south, west, north, east] = parts as [number, number, number, number];
-	if (south >= north || west >= east) throw new UsageError('--bounds: south < north and west < east');
+	if (south >= north || west >= east) throw new UsageError(both('--bounds：南要小于北，西要小于东', '--bounds: south < north and west < east'));
 	return { south, west, north, east };
 }
 
@@ -26,9 +27,9 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 		dir = loaded.outputDir;
 		if (!bounds && typeof loaded.config.bounds === 'object') bounds = loaded.config.bounds;
 	} else {
-		throw new UsageError(`no --data folder and no ${options.config}`);
+		throw new UsageError(both(`没有给 --data，也找不到 ${options.config}`, `no --data folder and no ${options.config}`));
 	}
-	if (!existsSync(dir)) throw new UsageError(`${dir} does not exist`);
+	if (!existsSync(dir)) throw new UsageError(both(`${dir} 不存在（先运行 build，或用 --data 指定数据目录）`, `${dir} does not exist (run build first, or name a folder with --data)`));
 	let buildInfo: BuildInfo | null = null;
 	if (!bounds && existsSync(join(dir, BUILD_INFO_FILE))) {
 		buildInfo = JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo;

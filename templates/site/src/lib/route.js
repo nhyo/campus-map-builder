@@ -19,8 +19,20 @@ export async function loadGraph(url) {
 	return routing.loadRouteGraph({ sources });
 }
 
+/** Whether a route can start or end at an endpoint: a building, or a `{ lat, lng }` near a way or entrance. */
+export async function canStartAt(graph, endpoint) {
+	const routing = await loadModule();
+	try {
+		routing.resolveRouteEndpoint(graph, endpoint);
+		return true;
+	} catch (error) {
+		if (error instanceof routing.EndpointError) return false;
+		throw error;
+	}
+}
+
 /**
- * Plans a route between two buildings (and floors). Outdoor walking is allowed as a
+ * Plans a route between two places: buildings (and floors) or points on the map. Outdoor walking is allowed as a
  * last resort, so two places the network does not join still get a route.
  * Returns the route; its legs carry `directions` (data) for the page to put in words.
  */

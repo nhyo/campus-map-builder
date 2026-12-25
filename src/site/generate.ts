@@ -151,6 +151,9 @@ export async function loadGraph() {
 export async function planRoute() {
 	throw new Error('no routing data');
 }
+export async function canStartAt() {
+	return false;
+}
 `;
 
 /** Data files of umn-campus-map's own routing data, which its routing module bundles (see DESIGN.md §8). */

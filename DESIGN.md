@@ -343,7 +343,8 @@ my-campus/
 ## 6. 网站模板和生成器
 
 - SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染）。SvelteKit 3 去掉了 `$lib`，模板用 Node 的 `imports`（`package.json` 里的 `#lib`），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。
-- 页面：全屏地图（`CampusMap variant="fill"`）+ 侧栏：建筑搜索和列表、楼层选择、线段详情；有路线数据时多一个“路线”面板：起点、终点（建筑 + 楼层）、“只走无障碍路线”。
+- 页面：全屏地图（`CampusMap variant="fill"`）+ 侧栏：建筑搜索和列表、楼层选择、线段详情；有路线数据时多一个“路线”面板：起点、终点（建筑 + 楼层，或点击地图选择）、“只走无障碍路线”。
+- 地图选点：`map-picker.js` 经 `CampusMap` 的 `onMapReady` 接入，不依赖库的新版本。点在建筑轮廓内取该建筑，否则取坐标点；附近没有道路或入口时提示重选。
 - 路线（阶段 B 起）：从 `umn-campus-map/routing/core` 导入，用 `loadRouteGraph({ sources })` 读本数据集的文件，网站构建产物里不带库自带的 UMN 数据（`site` 仍检查并报告）；步骤用 `directionText(labels, d)`，失败原因用 `failedRouteLines(labels, route)`，警告按 `code` 由网站自己的字典给出文字（库的 labels 不含警告）。没有路线数据时 `route.js` 换成空实现，网站不加载路线模块。
 - 语言：`zh-CN`、`en` 两套，右上角切换；地图文字用 `labels`（中文以库的 `CAMPUS_MAP_LABELS_ZH_CN` 为底，用户可覆盖），网站自身文字用模板内的两套字典。
 - `site.config.json`（由配置文件的 `site` 一节生成）：

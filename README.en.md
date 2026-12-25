@@ -244,41 +244,77 @@ This test only reads snapshots and library data from the specified checkout; it 
 
 ### Use the reserved interfaces directly
 
-The display data can be passed directly as the four layer sources of `CampusMap`:
+Copy `out/data/` and `out/build.json` into the static folder of your app, as `/data/display/`, `/data/routing/` and `/data/build.json`. This component shows the map and plans routes:
 
 ```svelte
-import { CampusMap } from 'umn-campus-map';
+<script>
+  import { CampusMap } from 'umn-campus-map';
+  import { loadRouteGraph, planHybridRoute } from 'umn-campus-map/routing/core';
 
-const sources = {
-  buildings: '/data/display/buildings.geojson',
-  hallways: '/data/display/hallways.geojson',
-  routes: '/data/display/routes.geojson',
-  differentLevel: '/data/display/different-level.geojson'
-};
+  const layers = {
+    buildings: '/data/display/buildings.geojson',
+    hallways: '/data/display/hallways.geojson',
+    routes: '/data/display/routes.geojson',
+    differentLevel: '/data/display/different-level.geojson'
+  };
+  const json = (url) => fetch(url).then((response) => response.json());
 
-<CampusMap gopherWaySources={sources} networkName="Campus Network" />
+  // The name, extent and centre come from build.json
+  const loadCampus = async () => {
+    const { network, bounds, displayBounds: d, routing } = await json('/data/build.json');
+    return {
+      name: network.name,
+      bounds: [[bounds.south, bounds.west], [bounds.north, bounds.east]],
+      center: [(d.south + d.north) / 2, (d.west + d.east) / 2],
+      graph: routing ? await loadGraph() : null
+    };
+  };
+  const loadGraph = async () => {
+    const manifest = '/data/routing/manifest.json';
+    const { files } = await json(manifest);
+    const parts = Object.entries(files).map(([key, file]) => [key, `/data/routing/${file}`]);
+    return loadRouteGraph({ sources: { manifest, ...Object.fromEntries(parts) } });
+  };
+  const campus = loadCampus();
+
+  let from = $state('');
+  let to = $state('');
+  let route = $state.raw(null);
+
+  async function plan(graph) {
+    route = await planHybridRoute({
+      graph,
+      origin: { buildingId: from },
+      destination: { buildingId: to }
+    });
+  }
+</script>
+
+{#await campus then { name, bounds, center, graph }}
+  {#if graph}
+    {#snippet options()}
+      {#each graph.buildings as building (building.id)}
+        <option value={building.id}>{building.name}</option>
+      {/each}
+    {/snippet}
+    <select bind:value={from}>{@render options()}</select>
+    <select bind:value={to}>{@render options()}</select>
+    <button onclick={() => plan(graph)}>Plan</button>
+    {#if route && route.status !== 'success'}<p>No route found</p>{/if}
+  {/if}
+  <CampusMap
+    gopherWaySources={layers}
+    networkName={name}
+    {bounds}
+    {center}
+    plannedRoute={route?.status === 'success' ? route : null}
+    gopherWayMode
+    showRouteInstructions
+  />
+{/await}
 ```
 
-Routing data is loaded and planned through the public `routing/core` interfaces:
-
-```ts
-import { loadRouteGraph, planHybridRoute } from 'umn-campus-map/routing/core';
-
-const manifestUrl = '/data/routing/manifest.json';
-const manifest = await fetch(manifestUrl).then((response) => response.json());
-const sources = {
-  manifest: manifestUrl,
-  ...Object.fromEntries(
-    Object.entries(manifest.files).map(([key, file]) => [key, `/data/routing/${file}`])
-  )
-};
-
-const graph = await loadRouteGraph({
-  sources
-});
-
-const route = await planHybridRoute({ graph, origin, destination });
-```
+Always pass `bounds` and `center`: without them `CampusMap` shows the UMN campus. `gopherWayMode` shows your layers from the start. Without routing data (`routing` is `false` in `build.json`) only the map is shown.
 
 The generated site template is a working integration of these interfaces. It uses the generated directory and does not read the library's bundled campus routing data.
 

@@ -63,6 +63,12 @@ describe('docs links and languages', () => {
 			}
 		}
 	});
+	it('shows how to use the data in umn-campus-map, away from its default campus', () => {
+		const code = (file: string) => /```svelte\n([\s\S]*?)```/.exec(read(file))?.[1] ?? '';
+		for (const file of ['README.md', 'README.en.md']) {
+			for (const part of ['/data/build.json', '/data/routing/manifest.json', '{bounds}', '{center}', 'plannedRoute=', 'gopherWayMode']) assert.ok(code(file).includes(part), `${file}: ${part}`);
+		}
+	});
 	it('uses the same examples in both languages', () => {
 		for (const page of PAGES) assert.deepEqual(examples(read(`docs/zh-CN/${page}.md`)), examples(read(`docs/en-US/${page}.md`)), page);
 	});

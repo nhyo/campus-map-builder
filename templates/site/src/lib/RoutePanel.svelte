@@ -1,3 +1,20 @@
+<script module>
+	// The form and its result outlive the panel: the page removes the panel when another
+	// tab is opened but keeps showing the planned route, and the two must agree.
+	let originId = $state('');
+	let originFloor = $state('');
+	let destinationId = $state('');
+	let destinationFloor = $state('');
+	let accessible = $state(false);
+	let result = $state.raw(null);
+	/** Clicked places without a building under them: the endpoint is the point itself. */
+	let points = $state({ origin: null, destination: null });
+	/** Clicked places, building or not, for the A / B pins. */
+	let pins = $state({ origin: null, destination: null });
+	/** Counts changes, so a plan that was overtaken by one is dropped. */
+	let revision = 0;
+</script>
+
 <script>
 	// Route panel: origin and destination (building, floor), step-free option, the
 	// planned route's summary and steps. The route itself is drawn by CampusMap.
@@ -13,13 +30,7 @@
 	let graph = $state.raw(null);
 	let loading = $state(true);
 	let loadError = $state('');
-	let originId = $state('');
-	let originFloor = $state('');
-	let destinationId = $state('');
-	let destinationFloor = $state('');
-	let accessible = $state(false);
 	let planning = $state(false);
-	let result = $state.raw(null);
 
 	/** Select value of an endpoint that is a point on the map, not a building. */
 	const ON_MAP = '@map';
@@ -27,10 +38,6 @@
 	let picking = $state(null);
 	let pickError = $state(null);
 	let footprints = $state.raw(null);
-	/** Clicked places without a building under them: the endpoint is the point itself. */
-	let points = $state({ origin: null, destination: null });
-	/** Clicked places, building or not, for the A / B pins. */
-	let pins = $state({ origin: null, destination: null });
 
 	$effect(() => {
 		loadGraph((path) => asset(path))
@@ -66,6 +73,7 @@
 		else destinationFloor = '';
 		pins[side] = (side === 'origin' ? originId : destinationId) === ON_MAP ? points[side] : null;
 		pickError = null;
+		clear();
 	}
 
 	/** The map was clicked: the building there, or else the point itself. */
@@ -102,24 +110,30 @@
 	);
 	const floorsOf = (id) => index?.buildings.find((b) => b.id === id)?.floors.filter((f) => f.code !== 'unspecified') ?? [];
 
+	const samePlace = $derived(!!originId && originId === destinationId && originId !== ON_MAP && originFloor === destinationFloor);
+
 	async function plan() {
-		if (!graph || !originId || !destinationId) return;
+		if (!graph || !originId || !destinationId || samePlace) return;
 		picking = null;
+		clear();
+		const current = revision;
 		planning = true;
 		try {
 			const endpoint = (side, id, floor) => {
 				if (id === ON_MAP) return { ...points[side], label: m.mapPoint };
 				return floor ? { buildingId: id, floor } : { buildingId: id };
 			};
-			result = await planRoute(graph, {
+			const planned = await planRoute(graph, {
 				origin: endpoint('origin', originId, originFloor),
 				destination: endpoint('destination', destinationId, destinationFloor),
 				accessible,
 				allowUnknownAccessibility
 			});
-			plannedRoute = result.route.status === 'success' ? result.route : null;
+			if (current !== revision) return;
+			result = planned;
+			plannedRoute = planned.route.status === 'success' ? planned.route : null;
 		} finally {
-			planning = false;
+			if (current === revision) planning = false;
 		}
 	}
 
@@ -129,9 +143,13 @@
 		points = { origin: points.destination, destination: points.origin };
 		pins = { origin: pins.destination, destination: pins.origin };
 		pickError = null;
+		clear();
 	}
 
+	/** The planned route answers the form as it was: any change to the form takes it away. */
 	function clear() {
+		revision += 1;
+		planning = false;
 		result = null;
 		plannedRoute = null;
 	}
@@ -176,7 +194,7 @@
 		{#if floorsOf(originId).length}
 			<label class="floor">
 				<span>{m.floor}</span>
-				<select bind:value={originFloor}>
+				<select bind:value={originFloor} onchange={clear}>
 					<option value="">{m.anyFloor}</option>
 					{#each floorsOf(originId) as floor (floor.code)}
 						<option value={floor.code}>{floorText(floor, locale)}</option>
@@ -202,7 +220,7 @@
 		{#if floorsOf(destinationId).length}
 			<label class="floor">
 				<span>{m.floor}</span>
-				<select bind:value={destinationFloor}>
+				<select bind:value={destinationFloor} onchange={clear}>
 					<option value="">{m.anyFloor}</option>
 					{#each floorsOf(destinationId) as floor (floor.code)}
 						<option value={floor.code}>{floorText(floor, locale)}</option>
@@ -210,12 +228,13 @@
 				</select>
 			</label>
 		{/if}
+		{#if samePlace}<p class="error" role="status">{m.samePlace}</p>{/if}
 		<label class="check">
-			<input type="checkbox" bind:checked={accessible} />
+			<input type="checkbox" bind:checked={accessible} onchange={clear} />
 			<span>{m.stepFree}</span>
 		</label>
 		<div class="actions">
-			<button type="button" class="primary" disabled={!originId || !destinationId || planning} onclick={plan}>
+			<button type="button" class="primary" disabled={!originId || !destinationId || samePlace || planning} onclick={plan}>
 				{planning ? m.planning : m.plan}
 			</button>
 			{#if result}<button type="button" class="link" onclick={clear}>{m.clearRoute}</button>{/if}

@@ -24,6 +24,7 @@
 ## 文档
 
 - [快速开始](docs/zh-CN/quick-start.md)：从一份 GeoJSON 到可部署的网站。
+- [画室内通道线](docs/zh-CN/indoor-lines.md)：没有现成路线数据时，自己画出导航要用的线。
 - [配置参考](docs/zh-CN/configuration.md)：`campus-map.config.json` 的全部选项和映射写法。
 - [路线规则](docs/zh-CN/rules.md)：规则开关、距离阈值和时间估计。
 - [部署](docs/zh-CN/deployment.md)：Vercel、Netlify、GitHub Pages。

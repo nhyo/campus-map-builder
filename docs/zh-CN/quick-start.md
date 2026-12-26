@@ -36,7 +36,7 @@ npm link
 
 至少要有 `buildings` 或 `routes`。文件必须是 GeoJSON FeatureCollection，坐标为 WGS 84 `[经度, 纬度]`。其他格式可以先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp` 转换。
 
-只有建筑轮廓时可以做展示地图，不能做路线。路线数据由 `routes` 或 `differentLevel` 的线生成，室外步道不能代替它们。
+只有建筑轮廓时可以做展示地图，不能做路线。路线数据由 `routes` 或 `differentLevel` 的线生成，室外步道不能代替它们。没有这种数据时，见[画室内通道线](indoor-lines.md)。
 
 ## 3. 新建配置
 

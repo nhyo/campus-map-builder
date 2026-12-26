@@ -24,6 +24,7 @@ Map application or static site
 ## Documentation
 
 - [Quick start](docs/en-US/quick-start.md): from one GeoJSON file to a site you can deploy.
+- [Drawing indoor lines](docs/en-US/indoor-lines.md): how to draw the lines navigation needs when there is no ready data.
 - [Configuration reference](docs/en-US/configuration.md): every option of `campus-map.config.json` and how to write mappings.
 - [Routing rules](docs/en-US/rules.md): rule switches, distance thresholds and time estimates.
 - [Deployment](docs/en-US/deployment.md): Vercel, Netlify, GitHub Pages.

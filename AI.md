@@ -39,7 +39,7 @@ Every option is in the [configuration reference](docs/en-US/configuration.md), a
 - Use local GeoJSON `FeatureCollection` files in WGS 84 `[longitude, latitude]` order. A config needs at least `buildings` or `routes`. The builder writes all four display files, including empty collections for omitted layers.
 - For each supplied display layer, map `buildingId` and `floor`. Line layers also need `featureId`, unique within that layer. Prefer stable source IDs. Use `{ "generate": "geometry-hash" }` when there is no usable line ID. `buildingName`, `floorName` and `floorOrder` are optional. Use `layers.<key>.fields` when raw property names vary by layer.
 - Route building needs actual network lines in `routes` or `differentLevel`, plus a `routing` configuration. Add entrances, elevators, stairs and other evidence through `routing.sources` where available. `routing.outdoor` supports `osm-snapshot`, `geojson` and `none`. Review the project rules for inferred links, vertical movement and unknown accessibility for the campus in scope.
-- A building footprint, POI or outdoor sidewalk alone does not establish an indoor route or floor. Use a display-only build when the available data supports only display. Preserve source attributes and document assumptions, especially synthetic links and uncertain accessibility.
+- A building footprint, POI or outdoor sidewalk alone does not establish an indoor route or floor. When the user can supply floor plans or draw lines, follow [drawing indoor lines](docs/en-US/indoor-lines.md); never invent indoor lines. Use a display-only build when the available data supports only display. Preserve source attributes and document assumptions, especially synthetic links and uncertain accessibility.
 
 ### Minimal display-only config
 

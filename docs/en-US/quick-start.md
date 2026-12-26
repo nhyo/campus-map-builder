@@ -36,7 +36,7 @@ npm link
 
 At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`.
 
-Building outlines alone make a display map, not routes. Routing data is built from the lines in `routes` or `differentLevel`; outdoor paths cannot replace them.
+Building outlines alone make a display map, not routes. Routing data is built from the lines in `routes` or `differentLevel`; outdoor paths cannot replace them. If you have no such data, see [drawing indoor lines](indoor-lines.md).
 
 ## 3. Create the config
 

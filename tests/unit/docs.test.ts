@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8').replaceAll('\r\n', '\n');
 const examples = (text: string): any[] => [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!));
 const LANGS = ['zh-CN', 'en-US'];
-const PAGES = ['quick-start', 'configuration', 'rules', 'deployment'];
+const PAGES = ['quick-start', 'indoor-lines', 'configuration', 'rules', 'deployment'];
 const schema = JSON.parse(read('schemas/config.schema.json'));
 
 const minimal = {
@@ -25,7 +25,7 @@ const minimal = {
 for (const lang of LANGS) {
 	describe(`docs ${lang}`, () => {
 		it('has only valid config examples', async () => {
-			for (const page of ['configuration', 'rules']) {
+			for (const page of ['indoor-lines', 'configuration', 'rules']) {
 				for (const example of examples(read(`docs/${lang}/${page}.md`))) {
 					try {
 						await resolveConfig(deepMerge(minimal, example), root);

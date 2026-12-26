@@ -12,9 +12,9 @@ import {
 import { SCHEMA_NAMES, createSchemaValidators } from '../src/validate/schemas.ts';
 
 describe('umn-campus-map from the Release', () => {
-	it('is version 0.15.2 and reads data format 2.0.0', async () => {
+	it('is version 0.15.3 and reads data format 2.0.0', async () => {
 		const pkg = JSON.parse(await readFile(new URL('../node_modules/umn-campus-map/package.json', import.meta.url), 'utf8'));
-		assert.equal(pkg.version, '0.15.2');
+		assert.equal(pkg.version, '0.15.3');
 		assert.equal(DATA_FORMAT_VERSION, '2.0.0');
 		for (const fn of [convertRouteDataFiles, networkNameOf, parseRouteData, validateRouteData]) {
 			assert.equal(typeof fn, 'function');

@@ -1,6 +1,6 @@
 # campus-map-builder 设计稿（已确认）
 
-> 状态：设计已确认（2026-12-09，决定见 §9）。阶段 0–2 已完成；阶段 B（抓取 UMN 数据并完整重现库自带的数据）已完成，见 §10。库目前用 v0.15.2。
+> 状态：设计已确认（2026-12-09，决定见 §9）。阶段 0–2 已完成；阶段 B（抓取 UMN 数据并完整重现库自带的数据）已完成，见 §10。库目前用 v0.15.3。
 
 ## 0. 阅读结论：与提示词的核对
 
@@ -54,7 +54,7 @@ campus-map-builder/
 依赖：`umn-campus-map`（Release tgz URL，见下）、`ajv`；网站模板另有 SvelteKit、Vite、`@sveltejs/adapter-static`。测试用 `node:test`（与库一致），不引入 vitest。
 
 ```sh
-npm install https://github.com/nhyo/umn-campus-map/releases/download/v0.15.2/umn-campus-map-0.15.2.tgz
+npm install https://github.com/nhyo/umn-campus-map/releases/download/v0.15.3/umn-campus-map-0.15.3.tgz
 ```
 
 网站模板的 `package.json` 也用同一个 Release URL，生成时可以用 `--library-version` 换版本。

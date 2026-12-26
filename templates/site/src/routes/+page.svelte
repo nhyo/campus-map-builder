@@ -6,6 +6,7 @@
 	import { LOCALES, floorText, messages } from '#lib/i18n.js';
 	import RoutePanel from '#lib/RoutePanel.svelte';
 	import { createMapPicker } from '#lib/map-picker.js';
+	import { parseRouteLink } from '#lib/route-link.js';
 
 	type Locale = (typeof LOCALES)[number];
 	const STORAGE_KEY = 'campus-map-locale';
@@ -50,7 +51,13 @@
 	onMount(() => {
 		const saved = localStorage.getItem(STORAGE_KEY);
 		if (saved && (LOCALES as readonly string[]).includes(saved)) locale = saved as Locale;
+		openRouteLink();
 	});
+
+	/** A link to a route opens the route panel, which reads and plans it. */
+	function openRouteLink() {
+		if (site.routing.enabled && parseRouteLink(location.hash)) tab = 'route';
+	}
 
 	$effect(() => {
 		document.documentElement.lang = locale;
@@ -74,6 +81,8 @@
 		selectedSegmentId = null;
 	}
 </script>
+
+<svelte:window onhashchange={openRouteLink} />
 
 <svelte:head>
 	<title>{title}</title>

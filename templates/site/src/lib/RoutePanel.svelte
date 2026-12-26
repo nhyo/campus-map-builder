@@ -7,20 +7,28 @@
 	let destinationFloor = $state('');
 	let accessible = $state(false);
 	let result = $state.raw(null);
-	/** Clicked places without a building under them: the endpoint is the point itself. */
+	/** Clicked places without a building under them: the endpoint is the point itself. `located`: the device's own position. */
 	let points = $state({ origin: null, destination: null });
 	/** Clicked places, building or not, for the A / B pins. */
 	let pins = $state({ origin: null, destination: null });
+	/** Ends that came from the device's position (a building or a point). They are never put in a link. */
+	let located = $state({ origin: false, destination: false });
 	/** Counts changes, so a plan that was overtaken by one is dropped. */
 	let revision = 0;
+	/** The route link in the address bar that the form already stands for. */
+	let currentLink = '';
 </script>
 
 <script>
 	// Route panel: origin and destination (building, floor), step-free option, the
 	// planned route's summary and steps. The route itself is drawn by CampusMap.
+	import { onDestroy } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { canStartAt, loadGraph, planRoute } from '#lib/route.js';
+	import { currentLocation } from '#lib/location.js';
 	import { buildingsAt } from '#lib/map-picker.js';
+	import { formatRouteLink, parseRouteLink } from '#lib/route-link.js';
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 
@@ -39,11 +47,23 @@
 	let pickError = $state(null);
 	let footprints = $state.raw(null);
 
+	let locating = $state(false);
+	/** Accuracy of the device's position when it is poor, metres. */
+	let roughMeters = $state(0);
+	let linkError = $state(false);
+	/** @type {'yes' | 'failed' | null} */
+	let copied = $state(null);
+	let destroyed = false;
+	onDestroy(() => (destroyed = true));
+
 	$effect(() => {
 		loadGraph((path) => asset(path))
 			.then((g) => (graph = g))
 			.catch((error) => (loadError = String(error?.message ?? error)))
-			.finally(() => (loading = false));
+			.finally(() => {
+				loading = false;
+				if (!destroyed) openLink();
+			});
 		// Without footprints a click still gives a point.
 		fetch(asset('/data/display/buildings.geojson'))
 			.then((response) => (response.ok ? response.json() : null))
@@ -65,6 +85,7 @@
 	function togglePick(side) {
 		picking = picking === side ? null : side;
 		pickError = null;
+		roughMeters = 0;
 	}
 
 	/** A building was chosen from the list. */
@@ -72,13 +93,41 @@
 		if (side === 'origin') originFloor = '';
 		else destinationFloor = '';
 		pins[side] = (side === 'origin' ? originId : destinationId) === ON_MAP ? points[side] : null;
+		located[side] = !!pins[side] && !!points[side]?.located;
+		roughMeters = 0;
 		pickError = null;
 		clear();
 	}
 
-	/** The map was clicked: the building there, or else the point itself. */
+	/** The map was clicked. */
 	async function pick(point) {
 		const side = picking;
+		if (!(await choose(side, point))) return;
+		// Start first, then straight on to the destination unless there is one already.
+		picking = side === 'origin' && !destinationId ? 'destination' : null;
+	}
+
+	/** Starts from where the device is. */
+	async function useMyLocation() {
+		picking = null;
+		pickError = null;
+		roughMeters = 0;
+		const current = revision;
+		locating = true;
+		try {
+			const { accuracyMeters, ...point } = await currentLocation();
+			// The user has moved on meanwhile.
+			if (destroyed || current !== revision || picking) return;
+			if ((await choose('origin', { ...point, located: true })) && accuracyMeters > 100) roughMeters = Math.round(accuracyMeters);
+		} catch (error) {
+			if (!destroyed) pickError = { side: 'origin', text: error?.message === 'denied' ? 'locationDenied' : 'locationUnavailable' };
+		} finally {
+			locating = false;
+		}
+	}
+
+	/** Sets one end to a place: the building there, or else the point itself. False when it is too far from any path. */
+	async function choose(side, point) {
 		let id = null;
 		for (const buildingId of buildingsAt(footprints, point)) {
 			if (await canStartAt(graph, { buildingId })) {
@@ -87,8 +136,8 @@
 			}
 		}
 		if (!id && !(await canStartAt(graph, point))) {
-			pickError = side;
-			return;
+			pickError = { side, text: point.located ? 'locationTooFar' : 'pickTooFar' };
+			return false;
 		}
 		if (!id) points[side] = point;
 		if (side === 'origin') {
@@ -99,10 +148,73 @@
 			destinationFloor = '';
 		}
 		pins[side] = point;
+		located[side] = !!point.located;
 		pickError = null;
+		roughMeters = 0;
 		clear();
-		// Start first, then straight on to the destination unless there is one already.
-		picking = side === 'origin' && !destinationId ? 'destination' : null;
+		return true;
+	}
+
+	/** Puts a route link (or nothing) in the address bar, in place of the one there. */
+	function showLink(link) {
+		if (link === currentLink) return;
+		currentLink = link;
+		// Another `#…` than a route link is not ours to remove.
+		if (link || parseRouteLink(location.hash)) replaceState(location.pathname + location.search + link, {});
+	}
+
+	/** One end for the link; nothing when it is where the user is. */
+	function linkPlace(side) {
+		if (located[side]) return undefined;
+		const id = side === 'origin' ? originId : destinationId;
+		const floor = side === 'origin' ? originFloor : destinationFloor;
+		if (id === ON_MAP) return { lat: points[side].lat, lng: points[side].lng };
+		return floor ? { buildingId: id, floor } : { buildingId: id };
+	}
+
+	/** Fills in the form from the route link in the address bar, and plans when both ends are there. */
+	async function openLink() {
+		const link = parseRouteLink(location.hash);
+		if (!graph || !link || location.hash === currentLink) return;
+		let bad = false;
+		const read = async (place) => {
+			const empty = { id: '', floor: '', point: null };
+			if (!place) return empty;
+			const known = !('buildingId' in place) || buildings.some((b) => b.id === place.buildingId);
+			const { floor = '', ...endpoint } = place;
+			if (!known || !(await canStartAt(graph, endpoint))) {
+				bad = true;
+				return empty;
+			}
+			return 'buildingId' in place ? { id: place.buildingId, floor, point: null } : { id: ON_MAP, floor: '', point: place };
+		};
+		picking = null;
+		pickError = null;
+		roughMeters = 0;
+		dropPlan();
+		// From here on the form stands for this link; the first change to the form removes it.
+		currentLink = location.hash;
+		const current = revision;
+		const from = await read(link.from);
+		const to = await read(link.to);
+		if (destroyed || current !== revision) return;
+		[originId, originFloor] = [from.id, from.floor];
+		[destinationId, destinationFloor] = [to.id, to.floor];
+		points = { origin: from.point, destination: to.point };
+		pins = { origin: from.point, destination: to.point };
+		located = { origin: false, destination: false };
+		accessible = !!link.stepFree;
+		linkError = bad;
+		if (originId && destinationId) plan();
+	}
+
+	async function copyLink() {
+		try {
+			await navigator.clipboard.writeText(location.href);
+			copied = 'yes';
+		} catch {
+			copied = 'failed';
+		}
 	}
 
 	const buildings = $derived(
@@ -115,12 +227,12 @@
 	async function plan() {
 		if (!graph || !originId || !destinationId || samePlace) return;
 		picking = null;
-		clear();
+		dropPlan();
 		const current = revision;
 		planning = true;
 		try {
 			const endpoint = (side, id, floor) => {
-				if (id === ON_MAP) return { ...points[side], label: m.mapPoint };
+				if (id === ON_MAP) return { lat: points[side].lat, lng: points[side].lng, label: points[side].located ? m.myLocation : m.mapPoint };
 				return floor ? { buildingId: id, floor } : { buildingId: id };
 			};
 			const planned = await planRoute(graph, {
@@ -132,6 +244,7 @@
 			if (current !== revision) return;
 			result = planned;
 			plannedRoute = planned.route.status === 'success' ? planned.route : null;
+			showLink(formatRouteLink({ from: linkPlace('origin'), to: linkPlace('destination'), stepFree: accessible }));
 		} finally {
 			if (current === revision) planning = false;
 		}
@@ -142,16 +255,25 @@
 		[originFloor, destinationFloor] = [destinationFloor, originFloor];
 		points = { origin: points.destination, destination: points.origin };
 		pins = { origin: pins.destination, destination: pins.origin };
+		located = { origin: located.destination, destination: located.origin };
 		pickError = null;
+		roughMeters = 0;
 		clear();
 	}
 
 	/** The planned route answers the form as it was: any change to the form takes it away. */
 	function clear() {
+		dropPlan();
+		showLink('');
+	}
+
+	function dropPlan() {
 		revision += 1;
 		planning = false;
 		result = null;
 		plannedRoute = null;
+		copied = null;
+		linkError = false;
 	}
 
 	const minutes = (seconds) => Math.max(1, Math.round(seconds / 60));
@@ -169,7 +291,7 @@
 	);
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (picking = null)} />
+<svelte:window onkeydown={(event) => event.key === 'Escape' && (picking = null)} onhashchange={openLink} />
 
 <section class="route" aria-label={m.route}>
 	{#if loading}
@@ -177,20 +299,23 @@
 	{:else if loadError}
 		<p role="alert">{m.routeLoadError}</p>
 	{:else}
+		{#if linkError}<p class="error" role="alert">{m.linkError}</p>{/if}
 		<label>
 			<span>{m.origin}</span>
 			<select bind:value={originId} onchange={() => changed('origin')}>
 				<option value="">{m.chooseBuilding}</option>
-				{#if points.origin}<option value={ON_MAP}>{m.mapPoint}</option>{/if}
+				{#if points.origin}<option value={ON_MAP}>{points.origin.located ? m.myLocation : m.mapPoint}</option>{/if}
 				{#each buildings as building (building.id)}
 					<option value={building.id}>{building.name}</option>
 				{/each}
 			</select>
 		</label>
+		<button type="button" class="pick" disabled={locating} onclick={useMyLocation}>{locating ? m.locating : m.useMyLocation}</button>
 		<button type="button" class="pick" aria-pressed={picking === 'origin'} onclick={() => togglePick('origin')}>
 			{picking === 'origin' ? m.picking : m.pickOrigin}
 		</button>
-		{#if pickError === 'origin'}<p class="error" role="alert">{m.pickTooFar}</p>{/if}
+		{#if pickError?.side === 'origin'}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
+		{#if roughMeters}<p class="muted" role="status">{m.locationRough(roughMeters)}</p>{/if}
 		{#if floorsOf(originId).length}
 			<label class="floor">
 				<span>{m.floor}</span>
@@ -207,7 +332,7 @@
 			<span>{m.destination}</span>
 			<select bind:value={destinationId} onchange={() => changed('destination')}>
 				<option value="">{m.chooseBuilding}</option>
-				{#if points.destination}<option value={ON_MAP}>{m.mapPoint}</option>{/if}
+				{#if points.destination}<option value={ON_MAP}>{points.destination.located ? m.myLocation : m.mapPoint}</option>{/if}
 				{#each buildings as building (building.id)}
 					<option value={building.id}>{building.name}</option>
 				{/each}
@@ -216,7 +341,7 @@
 		<button type="button" class="pick" aria-pressed={picking === 'destination'} onclick={() => togglePick('destination')}>
 			{picking === 'destination' ? m.picking : m.pickDestination}
 		</button>
-		{#if pickError === 'destination'}<p class="error" role="alert">{m.pickTooFar}</p>{/if}
+		{#if pickError?.side === 'destination'}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
 		{#if floorsOf(destinationId).length}
 			<label class="floor">
 				<span>{m.floor}</span>
@@ -246,6 +371,9 @@
 					<strong>{m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
 					<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>
 				</div>
+				<button type="button" class="pick" onclick={copyLink}>{copied === 'yes' ? m.linkCopied : m.copyLink}</button>
+				{#if copied === 'failed'}<p class="muted" role="status">{m.copyFailed}</p>{/if}
+				{#if located.origin || located.destination}<p class="muted">{m.linkWithoutLocation}</p>{/if}
 				<ol class="steps">
 					{#each steps as step, i (i)}
 						<li>{step}</li>

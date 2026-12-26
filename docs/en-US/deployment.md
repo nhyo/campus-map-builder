@@ -9,6 +9,7 @@
 - The terms of your data allow it. OpenStreetMap data is under the ODbL and needs attribution.
 - The base map uses OpenStreetMap's public tiles by default. For heavier traffic, follow their [usage policy](https://operations.osmfoundation.org/policies/tiles/) and switch services with `site.tiles.url` and `site.tiles.attribution`.
 - The local preview works: `npm run preview --prefix out/site`.
+- With a route panel, serve the site over HTTPS: browsers allow "Start from my location" only on HTTPS (or localhost).
 
 ## Vercel
 

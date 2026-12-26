@@ -9,6 +9,7 @@
 - 数据的使用条款允许公开。OpenStreetMap 数据按 ODbL 发布，必须署名。
 - 底图默认使用 OpenStreetMap 的公共瓦片，访问量大时请按其[使用政策](https://operations.osmfoundation.org/policies/tiles/)换成其他服务：设置 `site.tiles.url` 和 `site.tiles.attribution`。
 - 本地预览正常：`npm run preview --prefix out/site`。
+- 有路线面板时用 HTTPS 发布：浏览器只在 HTTPS（或 localhost）下允许“用我的位置作起点”。
 
 ## Vercel
 

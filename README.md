@@ -38,7 +38,7 @@
 安装命令：
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.4.2/campus-map-builder-0.4.2.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.5.0/campus-map-builder-0.5.0.tgz
 ```
 
 下面是在源码目录里的用法。安装后把 `npm run cli --` 换成 `campus-map-builder`。

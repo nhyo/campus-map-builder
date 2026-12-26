@@ -268,6 +268,22 @@ async function readLayerFiles(loaded: LoadedConfig, layer: LayerName, grouped: G
 	return out;
 }
 
+/**
+ * Floors traced one above the other have lines of the same shape, so ids generated from the
+ * geometry collide. Lines on another floor than the first get their building and floor added; the same line twice on
+ * one floor stays a duplicate.
+ */
+function separateFloors(features: Feature[]): void {
+	const firstPlace = new Map<string | number, string>();
+	for (const { properties } of features) {
+		const p = properties as { featureId: string | number; buildingId: string; floor: string };
+		const place = `${p.buildingId}-${p.floor}`;
+		const first = firstPlace.get(p.featureId);
+		if (first === undefined) firstPlace.set(p.featureId, place);
+		else if (first !== place) p.featureId = `${p.featureId}-${place}`;
+	}
+}
+
 export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBuildResult> {
 	const issues = new IssueList();
 	const grouped = new Grouped();
@@ -434,6 +450,8 @@ export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBui
 			}
 		}
 	}
+
+	for (const layer of LAYERS) if (LINE_LAYERS.has(layer) && loaded.fields[layer]?.featureId?.generate) separateFloors(collections[layer].features);
 
 	// Duplicate line ids (compared as segment ids: 5 and "5" collide).
 	const segmentIds: string[] = [];

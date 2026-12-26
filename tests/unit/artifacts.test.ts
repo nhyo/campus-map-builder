@@ -76,4 +76,22 @@ describe('portable build artifacts', () => {
 		assert.equal(await runBuild({ config, vars: {}, lang: 'en', json: false }), 1);
 		assert.equal(await readFile(join(output, 'build.json'), 'utf8'), previousBuildInfo);
 	});
+
+	it('reports lines that share an id instead of failing while building routes', async () => {
+		const line = { type: 'Feature', geometry: { type: 'LineString', coordinates: [[-93.0, 44.0], [-92.999, 44.0]] }, properties: { building: 'A', floor: '1', id: 'r1' } };
+		await writeFile(join(dir, 'raw/twice.geojson'), JSON.stringify({ type: 'FeatureCollection', features: [line, line] }));
+		const config = join(dir, 'twice.config.json');
+		await writeFile(
+			config,
+			JSON.stringify({
+				network: { name: 'Test Walk' },
+				inputs: { routes: [{ file: 'raw/twice.geojson' }] },
+				fields: { buildingId: 'building', floor: 'floor', featureId: 'id' },
+				routing: {},
+				output: { dir: 'twice' }
+			})
+		);
+		assert.equal(await runBuild({ config, vars: {}, lang: 'en', json: false }), 1);
+		assert.match(await readFile(join(dir, 'twice', 'report.md'), 'utf8'), /duplicate-feature-id/);
+	});
 });

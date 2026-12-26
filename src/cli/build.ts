@@ -74,7 +74,9 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 		const routingDir = join(stagingDir, 'data', 'routing');
 		let routingCounts: Record<string, unknown> | null = null;
 		let routingCheck: Awaited<ReturnType<typeof validateDataset>> | null = null;
-		if (loaded.routing && !extra.displayOnly) {
+		// The network cannot be built from lines that share an id; the report names them.
+		const runRouting = loaded.routing && !extra.displayOnly && !result.issues.items.some((issue) => issue.code === 'duplicate-feature-id');
+		if (runRouting) {
 			const routing = await buildRoutingData(loaded, result, generatedAt);
 			for (const issue of routing.issues.items) result.issues.add(issue);
 			await rm(routingDir, { recursive: true, force: true });
@@ -97,7 +99,7 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 		const validation = {
 			displayData: result.issues.items.some((issue) => issue.severity === 'error' && issue.layer && LAYERS.includes(issue.layer as never)) ? 'failed' as const : 'passed' as const,
 			schema: result.issues.items.some((issue) => issue.code === 'schema' && issue.severity === 'error') ? 'failed' as const : 'passed' as const,
-			routeData: loaded.routing && !extra.displayOnly ? (routingCheck?.issues.hasErrors ? 'failed' as const : 'passed' as const) : 'not-run' as const
+			routeData: runRouting ? (routingCheck?.issues.hasErrors ? 'failed' as const : 'passed' as const) : 'not-run' as const
 		};
 
 		const rel = (path: string) => relative(loaded.baseDir, path) || '.';

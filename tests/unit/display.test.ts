@@ -242,6 +242,15 @@ describe('checks', () => {
 		assert.match(String(collections.routes.features[0]!.properties!.featureId), /^g-/);
 		assert.equal(find(issues.items, 'generated-feature-id')!.severity, 'warning');
 	});
+
+	it('tells lines of the same shape on different floors apart, but not one line drawn twice', async () => {
+		const routes = await file(fc(line({ LOC: 'LIB/1' }), line({ LOC: 'LIB/2' }), line({ LOC: 'LIB/2' })));
+		const loaded = await resolveConfig({ network: { name: 'T' }, inputs: { routes: [{ file: routes }] }, fields: { ...fields, featureId: { generate: 'geometry-hash' }, buildingName: null } }, dir);
+		const { collections, issues } = await buildDisplayData(loaded);
+		const ids = collections.routes.features.map((f) => String(f.properties!.featureId));
+		assert.equal(ids[1], `${ids[0]}-LIB-2`);
+		assert.deepEqual(find(issues.items, 'duplicate-feature-id')!.features!.map((f) => f.index), [1, 2]);
+	});
 });
 
 describe('bounds and axis order', () => {

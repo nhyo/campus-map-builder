@@ -39,7 +39,7 @@
 安装命令：
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.11.0/campus-map-builder-0.11.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.12.0/campus-map-builder-0.12.0.tgz
 ```
 
 把建筑轮廓、道路等 GeoJSON 文件放进一个文件夹，一条命令生成网站：

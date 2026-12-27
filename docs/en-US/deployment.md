@@ -10,7 +10,7 @@
 - The base map uses OpenStreetMap's public tiles by default. For heavier traffic, follow their [usage policy](https://operations.osmfoundation.org/policies/tiles/) and switch services with `site.tiles.url` and `site.tiles.attribution`.
 - The local preview works: `npm run preview --prefix out/site`.
 - Look at it on a phone too. There the map is on top and the panel below; drag the bar at the top of the panel to close or open it. On a phone held sideways and on a computer, the panel is on the left.
-- With a route panel, serve the site over HTTPS: browsers allow "Start from my location" only on HTTPS (or localhost).
+- With a route panel, serve the site over HTTPS: browsers allow "Start from my location" and "Start navigation" only on HTTPS (or localhost).
 
 ## Vercel
 

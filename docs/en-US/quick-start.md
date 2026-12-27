@@ -145,6 +145,8 @@ In the route panel, type a building name or number to choose the start and the d
 
 The route panel gives directions step by step: turns, street names, stairs and the distance of each step. Street names come from the `name` of the paths; without one a step says “the path” or “the road”.
 
+“Start navigation” under a planned route makes the map follow the phone, with the next step and the distance left above the panel. After about 10 seconds off the route, a new one is planned from the current position. Positions are not reliable indoors, so inside a building only the current step is shown. The position is used in the browser and never sent to the site.
+
 Your own paths are `{ "source": "geojson", "file": "raw/paths.geojson" }`; the lines must share positions where they meet. Remove the section for a map only. A building without a mapped entrance is entered where its outline is closest to a path. The [rules](rules.md) page describes the defaults.
 
 ## 6. Generate the site

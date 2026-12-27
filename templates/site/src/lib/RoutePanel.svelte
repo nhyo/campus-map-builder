@@ -22,7 +22,7 @@
 <script>
 	// Route panel: origin and destination (building, floor), step-free option, the
 	// planned route's summary and steps. The route itself is drawn by CampusMap.
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { canStartAt, loadGraph, planRoute } from '#lib/route.js';
@@ -35,9 +35,11 @@
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 	import { PHONE } from '#lib/sheet.js';
+	import { stepAt, trackOf } from '#lib/follow.js';
+	import { follow, followInstead, keepFollowing, startFollowing, stopFollowing } from '#lib/following.svelte.js';
 
-	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, wayNames: boolean, detailed: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, showForm: () => void, plannedRoute: any }} */
-	let { m, locale, labels, index, allowUnknownAccessibility, wayNames, detailed, outdoorOnly, picker, showMap, showForm, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, wayNames: boolean, detailed: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, showForm: () => void, closePanel: () => void, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, wayNames, detailed, outdoorOnly, picker, showMap, showForm, closePanel, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
@@ -58,6 +60,7 @@
 	/** @type {'yes' | 'failed' | null} */
 	let copied = $state(null);
 	let destroyed = false;
+	let replanning = false;
 	/** @type {HTMLElement | undefined} */
 	let answer = $state();
 	onDestroy(() => (destroyed = true));
@@ -133,10 +136,13 @@
 		}
 	}
 
-	/** Sets one end to a place: the building there, or else the point itself. False when it is too far from any path. */
-	async function choose(side, point) {
+	/**
+	 * Sets one end to a place: the building there, or else the point itself. False when it is too far from any path.
+	 * With `outside` the point comes first: someone walking close to a building seems to be in it.
+	 */
+	async function choose(side, point, outside = false) {
 		let id = null;
-		for (const buildingId of buildingsAt(footprints, point)) {
+		for (const buildingId of outside && (await canStartAt(graph, point)) ? [] : buildingsAt(footprints, point)) {
 			if (await canStartAt(graph, { buildingId })) {
 				id = buildingId;
 				break;
@@ -291,6 +297,7 @@
 	}
 
 	function dropPlan() {
+		if (!replanning) stopFollowing();
 		revision += 1;
 		planning = false;
 		result = null;
@@ -299,17 +306,63 @@
 		linkError = false;
 	}
 
+	function startWalking() {
+		startFollowing(result.route, track, picker);
+		closePanel();
+	}
+
+	/** Plans again from where the walker is, and goes on from there. */
+	async function planFromHere() {
+		if (replanning || !follow.fix) return;
+		replanning = true;
+		follow.status = 'replanning';
+		try {
+			if (!(await choose('origin', { lat: follow.fix.lat, lng: follow.fix.lng, located: true }, true))) {
+				keepFollowing();
+				return;
+			}
+			await plan();
+			// After the map has moved to show the new route.
+			await tick();
+			if (follow.active && result?.route.status === 'success') followInstead(result.route, trackOf(result.route.legs));
+		} finally {
+			replanning = false;
+			// No route from here, or the form was changed meanwhile.
+			if (follow.status === 'replanning') stopFollowing();
+		}
+	}
+
+	// Asked for by the button in the bar, or because the walker has left the route.
+	$effect(() => {
+		if (follow.active && follow.wanted && graph && !loading) untrack(planFromHere);
+	});
+
 	const minutes = (seconds) => Math.max(1, Math.round(seconds / 60));
+	const track = $derived(result?.route.status === 'success' ? trackOf(result.route.legs) : null);
 	// Steps, failure reasons and warnings in the page language, from the route's data.
+	/** @type {import('#lib/follow.js').Step[]} */
 	const steps = $derived(
-		result?.route.status === 'success'
+		graph && track
 			? result.route.legs.flatMap((leg, i, legs) => {
 					// Going into a building has a step of its own.
 					const outdoor = detailed && outdoorSteps(namedGraph, leg, result.names, { first: i === 0, arrive: legs[i + 1]?.mode !== 'entrance' });
-					return outdoor ? outdoor.map(m.outdoorStep) : (leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions);
+					let from = track.legs[i].start;
+					if (!outdoor) return (leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions).map((text) => ({ text, from }));
+					return outdoor.map((step) => {
+						const placed = { text: m.outdoorStep(step), from };
+						from += 'meters' in step ? step.meters : 0;
+						return placed;
+					});
 				})
 			: []
 	);
+	// The bar above the panel shows them too, in the page language.
+	$effect(() => {
+		if (steps.length) follow.steps = steps;
+	});
+	/** The step the walker is in, for the list. */
+	const walked = $derived(follow.active && (follow.status === 'on' || follow.status === 'indoor') ? stepAt(steps, follow.along) : null);
+	const isNow = (i) => !!walked && i >= walked.first && i <= walked.last;
 	const failure = $derived(result && result.route.status !== 'success' ? failedRouteLines(labels, result.route) : []);
 	const warnings = $derived(
 		result?.route.status === 'success'
@@ -382,12 +435,13 @@
 					<strong>{m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
 					<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>
 				</div>
+				{#if !follow.active && track.total >= 1}<button type="button" class="primary go" onclick={startWalking}>{m.startFollowing}</button>{/if}
 				<button type="button" class="pick" onclick={copyLink}>{copied === 'yes' ? m.linkCopied : m.copyLink}</button>
 				{#if copied === 'failed'}<p class="muted" role="status">{m.copyFailed}</p>{/if}
 				{#if located.origin || located.destination}<p class="muted">{m.linkWithoutLocation}</p>{/if}
 				<ol class="steps">
 					{#each steps as step, i (i)}
-						<li>{step}</li>
+						<li class={{ now: isNow(i), done: !!walked && i < walked.first }} aria-current={isNow(i) ? 'step' : undefined}>{step.text}</li>
 					{/each}
 				</ol>
 				{#if warnings.length}
@@ -497,6 +551,16 @@
 		font-size: 0.88rem;
 		display: grid;
 		gap: 0.3rem;
+	}
+	.steps .now {
+		font-weight: 600;
+		color: var(--accent);
+	}
+	.steps .done {
+		color: #5b6875;
+	}
+	.go {
+		justify-self: start;
 	}
 	.muted {
 		color: #5b6875;

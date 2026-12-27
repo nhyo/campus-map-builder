@@ -26,6 +26,11 @@ const WARNINGS_ZH = {
 /** Walking distances as people say them: 5 m steps, 10 m from 100 m on. @param {number} meters */
 const rounded = (meters) => (meters < 100 ? Math.max(5, Math.round(meters / 5) * 5) : Math.round(meters / 10) * 10);
 
+/** @param {number} meters */
+const distanceZh = (meters) => (meters < 1000 ? `${rounded(meters)} 米` : `${(meters / 1000).toFixed(1)} 公里`);
+/** @param {number} meters */
+const distanceEn = (meters) => (meters < 1000 ? `${rounded(meters)} m` : `${(meters / 1000).toFixed(1)} km`);
+
 const TURNS_ZH = { straight: '直行', 'slight-left': '稍向左转', left: '左转', 'sharp-left': '向左后方转', 'slight-right': '稍向右转', right: '右转', 'sharp-right': '向右后方转', back: '掉头' };
 const TURNS_EN = { straight: 'Go straight on', 'slight-left': 'Turn slightly left', left: 'Turn left', 'sharp-left': 'Turn sharp left', 'slight-right': 'Turn slightly right', right: 'Turn right', 'sharp-right': 'Turn sharp right', back: 'Turn back' };
 const HEADINGS_ZH = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
@@ -115,6 +120,21 @@ export const messages = {
 		copyLink: '复制路线链接',
 		linkCopied: '链接已复制',
 		copyFailed: '没有复制成功，请直接复制地址栏里的网址。',
+		startFollowing: '开始导航',
+		stopFollowing: '结束导航',
+		following: '步行导航',
+		stepIn: (meters) => (meters < 10 ? '现在：' : `${rounded(meters)} 米后：`),
+		routeLeft: (meters, minutes) => `还剩约 ${rounded(meters)} 米，${minutes} 分钟`,
+		followIndoor: '室内定位不准，请对照步骤走。',
+		followDenied: '浏览器不允许定位。请允许本网站使用位置，再重新开始导航。',
+		followLost: '暂时收不到你的位置，正在重试……',
+		followRough: (meters) => `定位误差约 ${meters} 米，等定位更准后再更新。`,
+		offRoute: (meters) => `你离路线约 ${distanceZh(meters)}。`,
+		reroute: '从这里重新规划',
+		replanning: '正在从你的位置重新规划……',
+		rerouteFailed: '你附近没有本校园的道路或入口，无法从这里规划。',
+		centre: '回到我的位置',
+		arrived: '你已到达目的地附近。',
 		linkWithoutLocation: '链接里不包含你的位置。',
 		linkError: '链接里有地点不在这张地图上，请重新选择。',
 		samePlace: '起点和终点相同，请换一个。',
@@ -210,6 +230,21 @@ export const messages = {
 		copyLink: 'Copy link to this route',
 		linkCopied: 'Link copied',
 		copyFailed: 'Copy the address from the address bar instead.',
+		startFollowing: 'Start navigation',
+		stopFollowing: 'Stop navigation',
+		following: 'Walking navigation',
+		stepIn: (meters) => (meters < 10 ? 'Now:' : `In ${rounded(meters)} m:`),
+		routeLeft: (meters, minutes) => `About ${rounded(meters)} m, ${minutes} min left`,
+		followIndoor: 'Your position is not reliable indoors. Follow the steps.',
+		followDenied: 'Location access is blocked. Allow it for this site, then start navigation again.',
+		followLost: 'No position at the moment. Still trying…',
+		followRough: (meters) => `Your position is only accurate to about ${meters} m. Waiting for a better one.`,
+		offRoute: (meters) => `You are about ${distanceEn(meters)} from the route.`,
+		reroute: 'Plan again from here',
+		replanning: 'Planning again from your position…',
+		rerouteFailed: 'There is no campus path or entrance near you to plan from.',
+		centre: 'Back to my position',
+		arrived: 'You are at your destination.',
 		linkWithoutLocation: 'Your location is left out of the link.',
 		linkError: 'A place in this link is not on this map. Choose it again.',
 		samePlace: 'The start and destination are the same. Choose another one.',

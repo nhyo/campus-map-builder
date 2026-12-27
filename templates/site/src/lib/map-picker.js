@@ -7,6 +7,8 @@
 
 /** A pointer that moved further than this (px) was dragging the map, not clicking it. */
 const DRAG_TOLERANCE = 5;
+/** Zoom level for following a walk. */
+const WALKING_ZOOM = 18;
 
 /**
  * `attach` goes to CampusMap's `onMapReady`. The rest can be called before the map exists.
@@ -21,6 +23,8 @@ export function createMapPicker(color = '#1f5f8b') {
 	let handler = null;
 	/** @type {MapPins} */
 	let pins = {};
+	/** @type {(() => void) | null} */
+	let dragged = null;
 
 	function update() {
 		if (!context || !layer) return;
@@ -70,12 +74,15 @@ export function createMapPicker(color = '#1f5f8b') {
 			};
 			container.addEventListener('pointerdown', onDown, true);
 			container.addEventListener('click', onClick, true);
+			const onDragStart = () => dragged?.();
+			map.on('dragstart', onDragStart);
 			context = { map, leaflet };
 			layer = leaflet.layerGroup().addTo(map);
 			update();
 			return () => {
 				container.removeEventListener('pointerdown', onDown, true);
 				container.removeEventListener('click', onClick, true);
+				map.off('dragstart', onDragStart);
 				context = null;
 				layer = null;
 			};
@@ -85,6 +92,16 @@ export function createMapPicker(color = '#1f5f8b') {
 		listen(next) {
 			handler = next;
 			update();
+		},
+		/** Tells when the user moves the map by hand. @param {(() => void) | null} next */
+		onDrag(next) {
+			dragged = next;
+		},
+		/** Puts a point in the middle, close enough to see the paths around it. @param {MapPoint} point */
+		centre({ lat, lng }) {
+			if (!context) return;
+			const { map } = context;
+			map.setView([lat, lng], Math.max(map.getZoom(), Math.min(WALKING_ZOOM, map.getMaxZoom())));
 		},
 		/** Shows the picked places as A and B.
 		 * @param {MapPins} next */

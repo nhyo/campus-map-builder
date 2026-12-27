@@ -5,6 +5,8 @@
 	import site from '#lib/site.config.json';
 	import { LOCALES, floorText, messages } from '#lib/i18n.js';
 	import RoutePanel from '#lib/RoutePanel.svelte';
+	import FollowBar from '#lib/FollowBar.svelte';
+	import { follow } from '#lib/following.svelte.js';
 	import { createMapPicker } from '#lib/map-picker.js';
 	import { parseRouteLink } from '#lib/route-link.js';
 	import { isUnnamed, placesOf, searchPlaces } from '#lib/places.js';
@@ -82,6 +84,8 @@
 	function switchLanguage() {
 		locale = locale === 'zh-CN' ? 'en' : 'zh-CN';
 		localStorage.setItem(STORAGE_KEY, locale);
+		// The route panel puts the steps in the new language.
+		if (follow.active) tab = 'route';
 	}
 
 	function selectBuilding(id: string) {
@@ -94,6 +98,12 @@
 	/** Makes room for the map when the sheet covers it. */
 	function showMap() {
 		if (sheet === 'full') sheet = 'half';
+	}
+
+	/** Plans again from where the walker is; the route panel does it. */
+	function reroute() {
+		tab = 'route';
+		follow.wanted = true;
 	}
 
 	function openTab(next: 'buildings' | 'route') {
@@ -164,7 +174,7 @@
 	<title>{title}</title>
 </svelte:head>
 
-<div class="layout {sheet}" class:dragging={dragHeight !== null} style:--bar="{barHeight}px" style:--accent={site.theme.primary} style:--on-accent={site.theme.onPrimary}>
+<div class="layout {sheet}" class:dragging={dragHeight !== null} class:following={follow.active} style:--bar="{barHeight}px" style:--accent={site.theme.primary} style:--on-accent={site.theme.onPrimary}>
 	<aside bind:this={sheetElement} style:--drag={dragHeight === null ? null : `${dragHeight}px`}>
 		<div class="bar" bind:offsetHeight={barHeight}>
 			<button
@@ -193,12 +203,13 @@
 					<button type="button" role="tab" aria-selected={tab === 'buildings'} class:active={tab === 'buildings'} onclick={() => openTab('buildings')}>{m.tabBuildings}</button>
 					<button type="button" role="tab" aria-selected={tab === 'route'} class:active={tab === 'route'} onclick={() => openTab('route')}>{m.tabRoute}</button>
 				</div>
+				{#if follow.active}<FollowBar {m} onreroute={reroute} />{/if}
 			{/if}
 		</div>
 
 		<div class="panel" id="panel" bind:this={panelElement}>
 			{#if tab === 'route'}
-				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} wayNames={site.routing.wayNames} detailed={!ownOutdoorText} outdoorOnly={!site.indoorLines} {picker} {showMap} showForm={() => (sheet = 'full')} bind:plannedRoute />
+				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} wayNames={site.routing.wayNames} detailed={!ownOutdoorText} outdoorOnly={!site.indoorLines} {picker} {showMap} showForm={() => (sheet = 'full')} closePanel={() => (sheet = 'closed')} bind:plannedRoute />
 			{:else if status === 'error'}
 				<p role="alert">{m.loadError}</p>
 			{:else if !index}
@@ -291,6 +302,7 @@
 			{...site.routing.enabled ? { onMapReady: picker.attach } : {}}
 			selectable
 			{plannedRoute}
+			currentPosition={follow.fix}
 			bind:gopherWayMode={networkMode}
 			bind:selectedBuildingId
 			bind:selectedFloor
@@ -560,6 +572,10 @@
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
+		}
+		/* The next step needs the room. */
+		.following header {
+			display: none;
 		}
 		.bar .network {
 			display: none;

@@ -11,7 +11,7 @@ import { requestJson } from '../../src/fetch/http.ts';
 import { ConfigError, loadConfig, loadConfigStructure } from '../../src/config/load.ts';
 import { buildingsFromOverpass, buildingsQuery } from '../../src/fetch/osm-buildings.ts';
 import { polygonsOf } from '../../src/fetch/osm-geometry.ts';
-import { areaFilters, overpassQuery, snapshotFromOverpass } from '../../src/fetch/overpass.ts';
+import { areaFilters, overpassQuery, requestOverpass, snapshotFromOverpass } from '../../src/fetch/overpass.ts';
 import { runFetch } from '../../src/fetch/run.ts';
 import { sketchFeatures, webMercatorToWgs84 } from '../../src/fetch/webmap.ts';
 
@@ -67,6 +67,7 @@ function arcgisLayer(total: number, pageSize: number, extraMeta: Record<string, 
 			};
 		}
 		const params = new URLSearchParams(body);
+		if (params.get('returnCountOnly')) return { json: { count: total } };
 		const offset = Number(params.get('resultOffset'));
 		const features = Array.from({ length: Math.max(0, Math.min(pageSize, total - offset)) }, (_, i) => point(offset + i + 1, 151.2 + i * 1e-4, -33.9));
 		return { json: { type: 'FeatureCollection', features, ...(offset + pageSize < total ? { exceededTransferLimit: true } : {}) } };
@@ -79,7 +80,7 @@ describe('ArcGIS FeatureServer', () => {
 		calls.length = 0;
 		const { meta, collection } = await fetchArcgisLayer(`${base}/rest/services`, { name: 'POINTS', service: 'Points', layer: 3, where: "KIND = 'A'", outFields: 'OBJECTID,KIND' }, fast);
 		assert.deepEqual(collection.features.map((f) => f.properties!.OBJECTID), [1, 2, 3, 4, 5]);
-		const queries = calls.filter((c) => c.url.endsWith('/query')).map((c) => new URLSearchParams(c.body));
+		const queries = calls.filter((c) => c.url.endsWith('/query')).map((c) => new URLSearchParams(c.body)).filter((q) => !q.has('returnCountOnly'));
 		assert.deepEqual(queries.map((q) => q.get('resultOffset')), ['0', '2', '4']);
 		assert.ok(queries.every((q) => q.get('outSR') === '4326' && q.get('orderByFields') === 'OBJECTID' && q.get('f') === 'geojson'));
 		assert.equal(queries[0]!.get('where'), "KIND = 'A'");
@@ -109,9 +110,64 @@ describe('ArcGIS FeatureServer', () => {
 		await assert.rejects(fetchArcgisLayer(`${base}/rest/services`, { name: 'BAD', service: 'Bad', layer: 0 }, fast), /BAD: .*reported an error: 400 Invalid query \('KIND' not found\)/);
 		assert.equal(calls.length, 1);
 	});
+
+	it('retries a temporary error in an HTTP 200 answer', async () => {
+		let n = 0;
+		const layer = arcgisLayer(1, 10);
+		handler = (req, body) => (++n === 1 ? { json: { error: { code: 503, message: 'Service busy' } } } : layer(req, body));
+		assert.equal((await fetchArcgisLayer(base, { name: 'BUSY', service: 'Busy', layer: 0 }, fast)).meta.featureCount, 1);
+	});
+
+	it('orders by the id field of the layer', async () => {
+		for (const meta of [{ objectIdField: 'FID' }, { fields: [{ name: 'FID', type: 'esriFieldTypeOID' }] }]) {
+			handler = arcgisLayer(3, 2, meta);
+			calls.length = 0;
+			await fetchArcgisLayer(base, { name: 'FID', service: 'Fid', layer: 0 }, fast);
+			assert.deepEqual(calls.map((c) => new URLSearchParams(c.body).get('orderByFields')).filter(Boolean), ['FID', 'FID']);
+		}
+	});
+
+	it('reads on after short pages and pages without the "more" flag', async () => {
+		handler = (req, body) => {
+			const params = new URLSearchParams(body);
+			if (!params.has('resultOffset')) return arcgisLayer(5, 4)(req, body);
+			const offset = Number(params.get('resultOffset'));
+			return { json: { features: [1, 2].map((i) => point(offset + i, 0, 0)).filter((f) => f.id <= 5) } };
+		};
+		const { collection } = await fetchArcgisLayer(base, { name: 'SHORT', service: 'Short', layer: 0 }, fast);
+		assert.deepEqual(collection.features.map((f) => f.id), [1, 2, 3, 4, 5]);
+	});
+
+	it('refuses an incomplete download and repeated pages', async () => {
+		const answer = (features: (offset: number) => unknown[]): Handler => (req, body) => {
+			const params = new URLSearchParams(body);
+			return params.has('resultOffset') ? { json: { features: features(Number(params.get('resultOffset'))) } } : arcgisLayer(4, 2)(req, body);
+		};
+		handler = answer((offset) => (offset ? [] : [point(1, 0, 0), point(2, 0, 0)]));
+		await assert.rejects(fetchArcgisLayer(base, { name: 'CUT', service: 'Cut', layer: 0 }, fast), /has 4 features but 2 arrived/);
+		handler = answer(() => [point(1, 0, 0), point(2, 0, 0)]);
+		await assert.rejects(fetchArcgisLayer(base, { name: 'SAME', service: 'Same', layer: 0 }, fast), /4 arrived, 2 of them repeated/);
+	});
 });
 
 describe('HTTP', () => {
+	it('retries an answer that breaks off, and names the source when it gives up', async () => {
+		let n = 0;
+		let broken = 1;
+		const cut = createServer((_req, res) => {
+			if (++n > broken) return void res.end('{"ok":true}');
+			res.writeHead(200, { 'content-length': '1000' });
+			res.write('{"ok":', () => res.destroy());
+		});
+		await new Promise<void>((resolve) => cut.listen(0, '127.0.0.1', resolve));
+		const url = `http://127.0.0.1:${(cut.address() as { port: number }).port}/`;
+		assert.deepEqual(await requestJson(url, { label: 'CUT', method: 'GET' }, fast), { ok: true });
+		broken = Infinity;
+		await assert.rejects(requestJson(url, { label: 'CUT', method: 'GET' }, { ...fast, retries: 1 }), /CUT: .*failed .*gave up after 2 tries/);
+		cut.closeAllConnections();
+		await new Promise((resolve) => cut.close(resolve));
+	});
+
 	it('retries HTTP 503 and network-level failures, then succeeds', async () => {
 		let n = 0;
 		handler = () => (++n < 3 ? { status: 503 } : { json: { ok: true } });
@@ -177,6 +233,17 @@ describe('web map sketches', () => {
 });
 
 describe('Overpass', () => {
+	it('retries when the server ran out of time, not when the query is wrong', async () => {
+		const spec = { endpoint: `${base}/overpass` };
+		let n = 0;
+		handler = () => ({ json: { elements: [], ...(++n === 1 ? { remark: 'runtime error: Query timed out in "query" at line 3 after 181 seconds.' } : {}) } });
+		assert.deepEqual((await requestOverpass(spec, 'q', fast)).elements, []);
+		n = 0;
+		handler = () => (n++, { json: { elements: [], remark: 'runtime error: Query run out of memory' } });
+		await assert.rejects(requestOverpass(spec, 'q', fast), /out of memory/);
+		assert.equal(n, 1);
+	});
+
 	it('writes the area as a box or a polygon', () => {
 		assert.equal(areaFilters({ bbox: [-33.91, 151.19, -33.89, 151.21] })[0], '(-33.91,151.19,-33.89,151.21)');
 		assert.equal(areaFilters({ polygon: [[-33.9, 151.2], [-33.91, 151.21], [-33.89, 151.22]] })[0], '(poly:"-33.9 151.2 -33.91 151.21 -33.89 151.22")');
@@ -337,6 +404,44 @@ describe('fetch into a folder', () => {
 		assert.deepEqual(merged.layers.map((l: any) => [l.name, l.featureCount, l.retrievedAt]), [['A', 4, '2026-04-01T00:00:00.000Z'], ['B', 3, undefined], ['CLOSURES', 0, undefined]]);
 		const b = JSON.parse(await readFile(join(out, 'arcgis', 'B.geojson'), 'utf8'));
 		assert.equal(b.features.length, 3, 'a failed download leaves the old file');
+	});
+
+	it('keeps the old file and index entry of a source that fails or comes back empty', async () => {
+		const out = join(dir, 'kept');
+		const layers = ['A', 'B', 'C'].map((name) => ({ name, service: name, layer: 0 }));
+		const config = { arcgis: { baseUrl: base, layers }, overpass: { endpoint: `${base}/overpass`, area: { bbox: [0, 1, 2, 3] as [number, number, number, number] } } };
+		const ways = [{ type: 'way', id: 1, nodes: [], tags: { highway: 'path' } }];
+		handler = (req, body) => (req.url === '/overpass' ? { json: { elements: ways } } : arcgisLayer(3, 10)(req, body));
+		await runFetch(config, out, { now: '2026-03-01T00:00:00.000Z', http: fast });
+		handler = (req, body) => {
+			if (req.url === '/overpass') return { json: { elements: [] } };
+			if (req.url!.startsWith('/B/')) return { status: 404 };
+			return arcgisLayer(req.url!.startsWith('/C/') ? 0 : 4, 10)(req, body);
+		};
+		const again = await runFetch(config, out, { now: '2026-04-01T00:00:00.000Z', http: fast });
+		assert.deepEqual([again.fetched.map((f) => f.name), again.failed.map((f) => f.name)], [['A'], ['B', 'C', 'osm']]);
+		assert.match(again.failed[1]!.error, /no features, but the snapshot has 3; the snapshot was kept/);
+		const read = async (...path: string[]) => JSON.parse(await readFile(join(out, ...path), 'utf8'));
+		assert.deepEqual([(await read('arcgis', 'B.geojson')).features.length, (await read('arcgis', 'C.geojson')).features.length, (await read('osm', 'ways.json')).ways.length], [3, 3, 1]);
+		const index = await read('arcgis', 'index.json');
+		assert.equal(index.retrievedAt, '2026-04-01T00:00:00.000Z');
+		const march = '2026-03-01T00:00:00.000Z';
+		assert.deepEqual(index.layers.map((l: any) => [l.name, l.featureCount, l.retrievedAt]), [['A', 4, undefined], ['B', 3, march], ['C', 3, march]]);
+
+		await writeFile(join(out, 'arcgis', 'index.json'), '{');
+		await assert.rejects(runFetch(config, out, { only: ['A'], http: fast }), /index\.json cannot be read .*without --only/);
+	});
+
+	it('lets web map sketches become empty', async () => {
+		const out = join(dir, 'sketches');
+		const config = { webMapSketches: [{ name: 'CLOSURES', item: 'abc', titleMatches: 'closure', portal: base }] };
+		const sketch = { title: 'Closure', featureCollection: { layers: [{ featureSet: { features: [{ geometry: { rings: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } }] } }] } };
+		const counts: number[] = [];
+		for (const operationalLayers of [[sketch], []]) {
+			handler = () => ({ json: { operationalLayers } });
+			counts.push((await runFetch(config, out, { http: fast })).fetched[0]!.count);
+		}
+		assert.deepEqual(counts, [1, 0]);
 	});
 
 	it('refuses names the config does not list', async () => {

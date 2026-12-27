@@ -30,12 +30,25 @@ export class FetchError extends Error {
 	}
 }
 
+/** Thrown by a `check` for an error in the body of an HTTP 200 answer. */
+export class AnswerError extends Error {
+	readonly retryable: boolean;
+	constructor(message: string, retryable: boolean) {
+		super(message);
+		this.name = 'AnswerError';
+		this.retryable = retryable;
+	}
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function once(url: string, request: RequestInit, label: string, timeoutMs: number, doFetch: FetchLike, check?: (json: unknown) => void): Promise<unknown> {
 	let response: Response;
+	let text: string;
 	try {
 		response = await doFetch(url, { ...request, signal: AbortSignal.timeout(timeoutMs), headers: { 'User-Agent': 'campus-map-builder', ...request.headers } });
+		// The body can also break off or time out.
+		text = await response.text();
 	} catch (error) {
 		const err = error as Error;
 		const reason = err.name === 'TimeoutError' || err.name === 'AbortError' ? `no answer within ${timeoutMs / 1000} s` : err.message;
@@ -45,7 +58,6 @@ async function once(url: string, request: RequestInit, label: string, timeoutMs:
 		const retryable = response.status === 429 || response.status >= 500;
 		throw new FetchError(`${label}: ${url} answered HTTP ${response.status}`, url, retryable, response.status);
 	}
-	const text = await response.text();
 	let json: unknown;
 	try {
 		json = JSON.parse(text);
@@ -55,7 +67,7 @@ async function once(url: string, request: RequestInit, label: string, timeoutMs:
 	try {
 		check?.(json);
 	} catch (error) {
-		throw new FetchError(`${label}: ${url} reported an error: ${(error as Error).message}`, url, false, response.status);
+		throw new FetchError(`${label}: ${url} reported an error: ${(error as Error).message}`, url, error instanceof AnswerError && error.retryable, response.status);
 	}
 	return json;
 }
@@ -63,7 +75,7 @@ async function once(url: string, request: RequestInit, label: string, timeoutMs:
 /**
  * Requests JSON. `label` names what is being fetched (a layer name) in messages. `check`
  * may throw for an answer that is HTTP 200 but an error (ArcGIS puts errors in the body);
- * such answers are not retried.
+ * such answers are retried only when it throws a retryable AnswerError.
  */
 export async function requestJson<T = unknown>(url: string, init: RequestInit & { label: string }, options: HttpOptions = {}, check?: (json: unknown) => void): Promise<T> {
 	const { retries = 3, timeoutMs = 60_000, backoffMs = 1000, fetch: doFetch = fetch, onRetry } = options;

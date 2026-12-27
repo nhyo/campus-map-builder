@@ -3,7 +3,7 @@
 // reads). Data © OpenStreetMap contributors, ODbL.
 
 import type { OsmSnapshot } from '../routing/outdoor.ts';
-import { requestJson, type HttpOptions } from './http.ts';
+import { AnswerError, requestJson, type HttpOptions } from './http.ts';
 import { polygonsOf, type OsmGeomElement, type Polygons } from './osm-geometry.ts';
 
 export const OVERPASS_ENDPOINT = 'https://overpass-api.de/api/interpreter';
@@ -163,7 +163,7 @@ export async function requestOverpass<T>(spec: Pick<OverpassSpec, 'endpoint'>, q
 		{ timeoutMs: 240_000, backoffMs: 15_000, ...http, ...(http.backoffMs === undefined ? {} : { backoffMs: http.backoffMs }) },
 		(json) => {
 			const remark = (json as { remark?: string }).remark;
-			if (remark && /error|timed out|runtime/i.test(remark)) throw new Error(remark);
+			if (remark && /error|timed out|runtime/i.test(remark)) throw new AnswerError(remark, /timed out|timeout|too busy/i.test(remark));
 			if (!Array.isArray((json as { elements?: unknown }).elements)) throw new Error('no elements in the answer');
 		}
 	);

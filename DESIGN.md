@@ -214,8 +214,8 @@ my-campus/
 }
 ```
 
-- 输出：`<out>/arcgis/<名称>.geojson`（原样）、`<out>/arcgis/index.json`（每层的地址、筛选、字段、要素数、官方编辑时间；格式与库的相同）、`<out>/osm/ways.json`（与库的 OSM 快照格式相同）、`<out>/osm/buildings.geojson`（开了 `buildings` 才有：建筑面、全部标签和 `osmId`；来源写在 `source`，一半以上的轮廓点在范围内才收录，不闭合的列进 `source.skipped`）。开了 `places` 时另存 `<out>/osm/places.geojson`（有名称的点位和园区，供 `names` 使用）。`area.osm` 先下载这个要素的边界再查询。`--only` 只抓指定的源并合并进已有的 index.json；文件先写临时文件再改名，失败的源保留旧文件。
-- 请求：每个请求有超时；网络错误、超时、HTTP 429 和 5xx 重试 3 次，等待时间逐次加倍（Overpass 从 15 秒起）；ArcGIS 放在 HTTP 200 正文里的错误、非 JSON 的回答不重试。错误信息写明数据源名、URL 和原因。
+- 输出：`<out>/arcgis/<名称>.geojson`（原样）、`<out>/arcgis/index.json`（每层的地址、筛选、字段、要素数、官方编辑时间；格式与库的相同）、`<out>/osm/ways.json`（与库的 OSM 快照格式相同）、`<out>/osm/buildings.geojson`（开了 `buildings` 才有：建筑面、全部标签和 `osmId`；来源写在 `source`，一半以上的轮廓点在范围内才收录，不闭合的列进 `source.skipped`）。开了 `places` 时另存 `<out>/osm/places.geojson`（有名称的点位和园区，供 `names` 使用）。`area.osm` 先下载这个要素的边界再查询。`--only` 只抓指定的源并合并进已有的 index.json；文件先写临时文件再改名，失败的源保留旧文件和 index.json 里的旧条目（条目写明自己的抓取时间）。旧快照非空而新结果为 0 个要素时按失败处理，网页地图草图除外（关闭区域本来就会全部撤掉）。ArcGIS 图层先查要素总数，抓完核对数量，并检查有没有重复。
+- 请求：每个请求有超时；网络错误（包括正文传到一半断开）、超时、HTTP 429 和 5xx，以及 HTTP 200 正文里的临时错误（ArcGIS 错误码 429 或 5xx、Overpass 超时或繁忙）重试 3 次，等待时间逐次加倍（Overpass 从 15 秒起）；正文里的其他错误、非 JSON 的回答不重试。错误信息写明数据源名、URL 和原因。
 - 生成数据时，输入文件旁边有 index.json 就读它：来源的 URL、标题、筛选条件、官方编辑时间（要素没有自己的编辑时间时用它）、抓取时间，以及 `manifest.sources` 的顺序。配置里写明的值优先。
 - 许可：抓下来的数据有各自的条款（UMN 数据没有写明许可），不提交进本项目；测试和验收写到系统临时目录。
 

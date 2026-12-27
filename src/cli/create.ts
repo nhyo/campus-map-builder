@@ -134,21 +134,24 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 	}
 	const { text } = await captured(() => runInspect({ ...inner, json: true }, usable, { write: true }));
 	const inspected = JSON.parse(text) as {
-		files: { file: string; features: number; layer: string | null; routing: string | null; layerReason: string; hints: string[] }[];
+		files: { file: string; features: number; layer: string | null; routing: string | null; parts: { use: string; where: Record<string, unknown>; features: number }[] | null; layerReason: string; hints: string[] }[];
 		routing: { file: string; hints: string[] }[];
 		warnings: string[];
 		written: { kept: string[]; remaining: string[] };
 	};
 	const { kept, remaining } = inspected.written;
 	const after = configuredFiles(await readJsonFile(config), baseDir);
-	const recognised = inspected.files.map((f) => ({ file: rel(f.file), features: f.features, use: f.layer ?? f.routing, used: after.has(f.file), reason: f.layerReason }));
+	const recognised = inspected.files.map((f) => ({ file: rel(f.file), features: f.features, use: f.layer ?? f.routing, parts: f.parts, used: after.has(f.file), reason: f.layerReason }));
 	if (options.json) {
 		list();
 		steps.files = recognised;
 		steps.notes = [...inspected.files.flatMap((f) => f.hints), ...inspected.routing.flatMap((r) => r.hints), ...inspected.warnings, ...kept];
 	} else {
-		for (const { file, features, use, used, reason } of recognised) {
-			if (used) print(`  + ${file}: ${use && !known.has(resolve(baseDir, file)) ? `${use}, ${t(L, `${features} 个要素`, `${features} features`)} (${reason})` : t(L, '已在配置里', 'already in the config')}`);
+		for (const { file, features, use, parts, used, reason } of recognised) {
+			if (used && parts && !known.has(resolve(baseDir, file))) {
+				print(`  + ${file}: ${t(L, '几种数据，分别处理', 'several kinds, handled separately')}`);
+				for (const part of parts) print(`      ${Object.entries(part.where).map(([key, value]) => `${key} = ${[value].flat().join(' / ')}`).join(', ')} → ${part.use}, ${t(L, `${part.features} 个要素`, `${part.features} features`)}`);
+			} else if (used) print(`  + ${file}: ${use && !known.has(resolve(baseDir, file)) ? `${use}, ${t(L, `${features} 个要素`, `${features} features`)} (${reason})` : t(L, '已在配置里', 'already in the config')}`);
 			else print(`  - ${file}: ${t(L, '没有用上', 'not used')} (${reason})`);
 		}
 		list();

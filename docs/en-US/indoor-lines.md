@@ -30,6 +30,8 @@ Draw everything in one file and tell the parts apart with `kind`:
 - `building`: exactly the id of the building outline. For outlines from OpenStreetMap use `osmId`, such as `way/123`.
 - `floor`: as on the signs in the building, such as `1`, `2` or `B1`. Two buildings may number their floors differently.
 - Draw only where people walk: hallways, links and lobbies. Rooms are not needed.
+- Where you know the doors, add points with `kind` set to `entrance`.
+- Do not draw outdoor paths here; they need a file of their own.
 
 ## 3. How lines meet
 
@@ -48,7 +50,19 @@ Without vertex snapping, ends rarely meet exactly. Set `"snapEndpointsMeters": 1
 
 ## 4. Add it to the config
 
-Export GeoJSON in WGS 84 (EPSG:4326) as `raw/indoor.geojson` and add these sections to your config:
+Export GeoJSON in WGS 84 (EPSG:4326) as `raw/indoor.geojson` in the campus folder, and run this in the folder above it:
+
+```powershell
+campus-map-builder create my-campus
+```
+
+`create` splits the file by `kind`, writes each part to the config, and builds the data and the site. It lists values it does not recognise and features without a `kind`. To write the config only, run this in the campus folder:
+
+```powershell
+campus-map-builder inspect raw/buildings.geojson raw/indoor.geojson --write
+```
+
+It writes these sections, which you can edit by hand:
 
 ```json
 {

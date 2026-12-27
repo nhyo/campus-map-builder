@@ -11,6 +11,7 @@ import { resolveConfig } from '../../src/config/load.ts';
 import { profileFile } from '../../src/inspect/profile.ts';
 import { checkSharedIds, guessLayer, suggestFields } from '../../src/inspect/suggest.ts';
 import { guessRole, suggestRouting } from '../../src/inspect/routing.ts';
+import { mixedHint, splitKinds } from '../../src/inspect/split.ts';
 import { formatLike, planUpdate } from '../../src/inspect/update.ts';
 import { evaluate, checkExpression } from '../../src/mapping/expression.ts';
 import { closest } from '../../src/text.ts';
@@ -211,6 +212,72 @@ describe('routing data', () => {
 		const outdoor = (await inspect('ways.json', snapshot))!;
 		const update = planUpdate({ preset: 'p' }, { inputs: { buildings: [{ file: 'x' }] }, routing: { outdoor: { source: 'osm-snapshot', file: 'other.json' } } }, dir, [], undefined, [outdoor]);
 		assert.deepEqual([update.added.length, update.kept.length], [0, 1]);
+	});
+});
+
+describe('files with several kinds', () => {
+	const point = (x: number) => ({ type: 'Point' as const, coordinates: [x, 30] });
+	const at = (n: number, geometry: (x: number) => Feature['geometry'], rows: Record<string, unknown>[]) => features(geometry, rows).map((f, i) => ({ ...f, geometry: geometry(120 + (n + i) / 100) }));
+	const split = async (content: Feature[]) => splitKinds(await profileFile(await file('mixed.geojson', content)));
+	const uses = (s: Awaited<ReturnType<typeof split>>) => s && s.parts.map(({ use, where, profile }) => [Object.values(use)[0], where, profile.features.length]);
+	const drawn = [
+		...at(0, line, [{ kind: 'hallway', building: 'A', floor: '1' }, { kind: 'Skyway', building: 'A', floor: '2' }]),
+		...at(5, point, [{ kind: 'elevator', building: 'A', floor: '1' }, { kind: 'elevator', building: 'A', floor: '2' }, { kind: 'stairs', building: 'A', floor: '1' }])
+	];
+
+	it('splits lines and points by their kind', async () => {
+		assert.deepEqual(uses(await split(drawn)), [
+			['routes', { kind: ['hallway', 'Skyway'] }, 2],
+			['elevators', { kind: 'elevator' }, 2],
+			['stairs', { kind: 'stairs' }, 1]
+		]);
+		assert.deepEqual(uses(await split([...at(0, line, [{ 类型: '走廊' }]), ...at(5, point, [{ 类型: '电梯' }])])), [['routes', { 类型: '走廊' }, 1], ['elevators', { 类型: '电梯' }, 1]]);
+		assert.deepEqual(uses(await split(features(line, [{ kind: 'hallway' }]))), [['routes', { kind: 'hallway' }, 1]]);
+	});
+	it('names the features it cannot place', async () => {
+		const s = (await split([...drawn, ...at(10, line, [{ kind: 'path' }, { kind: 'pipe' }, {}]), ...at(20, point, [{ kind: 'hallway' }])]))!;
+		assert.deepEqual(s.left.map((l) => l.en.match(/^\d+ features (with kind = \w+ look|with kind = \w+ are|have no kind)/)?.[0]), [
+			'2 features with kind = hallway are',
+			'1 features with kind = path look',
+			'1 features with kind = pipe are',
+			'1 features have no kind'
+		]);
+		assert.equal(uses(s)![0]![0], 'routes');
+	});
+	it('leaves files of one kind whole', async () => {
+		assert.equal(await split(features(square, [{ type: 'Residence Hall' }, { type: 'Building' }])), null);
+		assert.equal(await split(features(point, [{ type: 'freight elevator' }, { type: 'passenger elevator' }])), null);
+		assert.equal(await split(features(line, [{ type: 'hallway' }])), null);
+		assert.equal(await split(features(line, [{ kind: 'oak' }])), null);
+		const bare = await profileFile(await file('bare.geojson', [...at(0, line, [{}]), ...at(5, point, [{}])]));
+		assert.equal(splitKinds(bare), null);
+		assert.match(mixedHint(bare)!.en, /add a kind field/);
+		// What fetch saves for names: mostly areas on some campuses, and still no buildings.
+		const places = await profileFile(await file('places.geojson', [...at(0, square, [{ osmId: 'way/1', name: 'East Garden' }, { osmId: 'way/2' }]), ...at(5, point, [{ osmId: 'node/3', name: 'Shop' }])]));
+		assert.deepEqual([guessLayer(places).layer, splitKinds(places), mixedHint(places)], [null, null, null]);
+	});
+
+	it('writes one input per kind, once, and says when an older filter leaves something out', async () => {
+		const campus = join(dir, 'mixed');
+		await mkdir(campus);
+		const write = (list: Feature[]) => writeFile(join(campus, 'indoor.geojson'), JSON.stringify({ type: 'FeatureCollection', features: list }));
+		const config = async () => JSON.parse(await readFile(join(campus, 'campus-map.config.json'), 'utf8'));
+		await cli(['init', '--name', 'T'], campus);
+		await write(drawn.filter((f) => f.properties!.kind !== 'Skyway'));
+		const run = () => cli(['inspect', 'indoor.geojson', '--write', '--lang', 'en'], campus);
+		const first = await run();
+		assert.equal(first.code, 0, first.stderr);
+		assert.match(first.stdout, /kind = stairs → stairs \(1 features\)/);
+		const written = await config();
+		assert.deepEqual(written.inputs.routes, [{ file: 'indoor.geojson', where: { kind: 'hallway' } }]);
+		assert.deepEqual(written.routing.sources.elevators, { inputs: [{ file: 'indoor.geojson', where: { kind: 'elevator' } }], fields: { buildingId: 'building', floor: 'floor' } });
+		assert.deepEqual(written.routing.sources.stairs.inputs, [{ file: 'indoor.geojson', where: { kind: 'stairs' } }]);
+		assert.doesNotMatch((await run()).stdout, /its where does not/);
+		assert.deepEqual(await config(), written);
+
+		await write(drawn);
+		assert.match((await run()).stdout, /inputs\.routes already has indoor\.geojson, but its where .*\["hallway","Skyway"\]/);
+		assert.deepEqual(await config(), written);
 	});
 });
 

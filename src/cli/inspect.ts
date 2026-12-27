@@ -5,6 +5,7 @@ import { LAYERS, type BuilderConfig, type LayerName } from '../config/types.ts';
 import { profileFile, type FileProfile } from '../inspect/profile.ts';
 import { checkSharedIds, guessLayer, suggestFields, type LayerGuess, type LayerSuggestion } from '../inspect/suggest.ts';
 import { ROUTING_ROLES, guessRole, suggestRouting, type RoleGuess, type RoutingRole, type RoutingSuggestion } from '../inspect/routing.ts';
+import { mixedHint, splitKinds, type Split, type Where } from '../inspect/split.ts';
 import { formatLike, planUpdate, type ConfigUpdate } from '../inspect/update.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { both } from '../text.ts';
@@ -24,7 +25,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		throw new UsageError(both(`--layer 只能是 ${choices.join('、')}`, `--layer must be one of ${choices.join(', ')}`));
 	}
 	const given = both('由 --layer 指定', 'given with --layer');
-	const inspected: { profile: FileProfile; guess: LayerGuess; role: RoleGuess | null }[] = [];
+	const inspected: { profile: FileProfile; guess: LayerGuess; role: RoleGuess | null; split: Split | null }[] = [];
 	for (const file of new Set(files.map((f) => resolve(f)))) {
 		let profile: FileProfile;
 		try {
@@ -37,24 +38,44 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		const asRole = ROUTING_ROLES.includes(extra.layer as RoutingRole);
 		const role: RoleGuess | null = !extra.layer ? guessRole(profile) : asRole ? { role: extra.layer as RoutingRole, reason: given } : null;
 		const guess: LayerGuess = role ? { layer: null, reason: role.reason } : extra.layer ? { layer: extra.layer as LayerName, reason: given } : guessLayer(profile);
-		inspected.push({ profile, guess, role });
+		// --layer takes the file as a whole.
+		const split = extra.layer || profile.problems.length ? null : splitKinds(profile);
+		const mixed = split || extra.layer ? null : mixedHint(profile);
+		if (mixed) profile.hints.push(mixed);
+		if (split) profile.hints.push(...split.left);
+		inspected.push({ profile, guess, role, split });
 	}
 	const usable = inspected.filter(({ profile }) => !profile.problems.length);
+	// From here on a part of a mixed file counts like a file.
+	interface Piece {
+		profile: FileProfile;
+		layer: LayerName | null;
+		role: RoutingRole | null;
+		where?: Where;
+	}
+	const pieces = usable.flatMap(({ profile, guess, role, split }): Piece[] =>
+		split
+			? split.parts.map((part) => ({ profile: part.profile, layer: 'layer' in part.use ? part.use.layer : null, role: 'role' in part.use ? part.use.role : null, where: part.where }))
+			: [{ profile, layer: guess.layer, role: role?.role ?? null }]
+	);
 	const suggestions = LAYERS.flatMap((layer) => {
-		const profiles = usable.filter(({ guess }) => guess.layer === layer).map(({ profile }) => profile);
-		return profiles.length ? [suggestFields(layer, profiles)] : [];
+		const own = pieces.filter((piece) => piece.layer === layer);
+		if (!own.length) return [];
+		const filtered = own.flatMap(({ profile, where }) => (where ? [[profile.file, where] as const] : []));
+		return [{ ...suggestFields(layer, own.map(({ profile }) => profile)), ...(filtered.length ? { where: Object.fromEntries(filtered) } : {}) }];
 	});
 
-	const routing = usable.flatMap(({ profile, role }) => (role ? [suggestRouting(role.role, profile)] : []));
+	const routed = pieces.flatMap(({ profile, role, where }) => (role ? [{ profile, suggestion: { ...suggestRouting(role, profile), ...(where ? { where } : {}) } }] : []));
+	const routing: RoutingSuggestion[] = routed.map(({ suggestion }) => suggestion);
 
 	const warnings = checkSharedIds([
 		...suggestions.map((suggestion) => ({
 			suggestion,
-			features: usable.filter(({ guess }) => guess.layer === suggestion.layer).flatMap(({ profile }) => profile.features)
+			features: pieces.filter(({ layer }) => layer === suggestion.layer).flatMap(({ profile }) => profile.features)
 		})),
-		...routing.map((suggestion) => ({
+		...routed.map(({ profile, suggestion }) => ({
 			suggestion: { layer: suggestion.role, fields: suggestion.fields },
-			features: usable.find(({ profile }) => profile.file === suggestion.file)!.profile.features
+			features: profile.features
 		}))
 	]);
 
@@ -64,6 +85,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		const written = await writeUpdate(options, suggestions, routing);
 		update = written.update;
 		remaining = written.remaining;
+		warnings.push(...update.missed);
 	}
 	const ok = usable.length === inspected.length;
 	if (options.json) {
@@ -72,14 +94,16 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 				{
 					command: 'inspect',
 					ok,
-					files: inspected.map(({ profile, guess, role }) => ({
+					files: inspected.map(({ profile, guess, role, split }) => ({
 						file: profile.file,
 						features: profile.snapshot?.ways ?? profile.features.length,
 						geometryTypes: profile.geometryTypes,
 						bounds: profile.bounds,
 						crs: profile.crs,
-						layer: guess.layer,
-						routing: role?.role ?? null,
+						layer: split ? null : guess.layer,
+						routing: split ? null : (role?.role ?? null),
+						/** Set for a file that holds several kinds. */
+						parts: split?.parts.map(({ use, where, profile: part }) => ({ use: 'layer' in use ? use.layer : use.role, where, features: part.features.length })) ?? null,
 						layerReason: guess.reason[L],
 						problems: profile.problems.map((p) => p[L]),
 						hints: profile.hints.map((h) => h[L]),
@@ -106,7 +130,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		return ok ? EXIT.ok : EXIT.dataErrors;
 	}
 
-	for (const { profile, guess, role } of inspected) printFile(profile, guess, role, L);
+	for (const { profile, guess, role, split } of inspected) printFile(profile, guess, role, split, L);
 	for (const suggestion of suggestions) printSuggestion(suggestion, `layers.${suggestion.layer}.fields`, L);
 	for (const suggestion of routing) {
 		if (suggestion.role !== 'outdoor') printSuggestion(suggestion, `routing.sources.${suggestion.role}.fields`, L);
@@ -160,7 +184,7 @@ async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[
 	}
 }
 
-function printFile(profile: FileProfile, guess: LayerGuess, role: RoleGuess | null, L: CommonOptions['lang']): void {
+function printFile(profile: FileProfile, guess: LayerGuess, role: RoleGuess | null, split: Split | null, L: CommonOptions['lang']): void {
 	const total = profile.features.length;
 	print(relative(process.cwd(), profile.file) || profile.file);
 	const types = Object.entries(profile.geometryTypes).map(([type, n]) => `${type} ${n}`).join(', ');
@@ -170,7 +194,10 @@ function printFile(profile: FileProfile, guess: LayerGuess, role: RoleGuess | nu
 	if (b) print(`  ${t(L, '范围', 'Extent')}: ${b.south}, ${b.west} – ${b.north}, ${b.east}`);
 	for (const problem of profile.problems) print(`  ✗ ${problem[L]}`);
 	for (const hint of profile.hints) print(`  ! ${hint[L]}`);
-	if (role && !profile.problems.length) print(`  ${t(L, '路线数据', 'Routing data')}: ${role.role} (${role.reason[L]})`);
+	if (split) {
+		print(`  ${t(L, '一个文件里有几种数据，分别处理', 'Several kinds in one file, handled separately')}:`);
+		for (const { use, profile: part, reason } of split.parts) print(`    ${reason[L]} → ${'layer' in use ? use.layer : use.role} (${t(L, `${part.features.length} 个要素`, `${part.features.length} features`)})`);
+	} else if (role && !profile.problems.length) print(`  ${t(L, '路线数据', 'Routing data')}: ${role.role} (${role.reason[L]})`);
 	else if (!profile.problems.length) print(`  ${t(L, '图层', 'Layer')}: ${guess.layer ?? t(L, '不加入显示图层', 'not a display layer')} (${guess.reason[L]})`);
 	if (profile.fields.length) {
 		const width = Math.min(32, Math.max(...profile.fields.map((f) => f.name.length)));

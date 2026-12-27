@@ -4,7 +4,7 @@
 
 import { basename } from 'node:path';
 import type { Feature } from 'geojson';
-import { LINE_LAYERS, type LayerName, type TargetField } from '../config/types.ts';
+import { LINE_LAYERS, type InputSpec, type LayerName, type TargetField } from '../config/types.ts';
 import { checkExpression, evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
 import { profileFields, type FieldProfile, type FileProfile } from './profile.ts';
@@ -22,6 +22,8 @@ export interface FieldSuggestion {
 export interface LayerSuggestion {
 	layer: LayerName;
 	files: string[];
+	/** The filter of files that hold other kinds of features too, by file. */
+	where?: Record<string, NonNullable<InputSpec['where']>>;
 	features: number;
 	fields: FieldSuggestion[];
 	/** Required targets nothing in the data points to. */
@@ -30,13 +32,16 @@ export interface LayerSuggestion {
 
 export const plain = (name: string): string => name.toLowerCase().replace(/[\s_:.-]/g, '');
 
-const HALLWAY = /hall|corridor|circulation|走廊|通道/i;
-const OTHER_LEVEL = /different.?level|level.?change|stair|ramp|换层|跨层|楼梯|坡道/i;
+export const HALLWAY = /hall|corridor|circulation|走廊|通道/i;
+export const OTHER_LEVEL = /different.?level|level.?change|stair|ramp|换层|跨层|楼梯|坡道/i;
 
 export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
 export const ROW_ID = ['featureid', 'segmentid', 'routeid', 'edgeid', 'lineid', 'osmid', 'globalid', 'objectid', 'id', 'fid', 'code', '编号'];
 export const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
 const BUILDING_NAME = ['buildingname', 'bldgname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
+
+/** The named places `fetch` saves as clues for `names`: shops, areas and offices, not buildings. */
+export const isPlacesFile = (profile: FileProfile): boolean => /^places\b/i.test(basename(profile.file)) && profile.fields.some((f) => f.name === 'osmId');
 
 export function guessLayer(profile: FileProfile): LayerGuess {
 	const total = profile.features.length;
@@ -46,6 +51,7 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 	const points = count('Point', 'MultiPoint');
 	const name = basename(profile.file);
 	if (!total) return { layer: null, reason: both('没有要素', 'no features') };
+	if (isPlacesFile(profile)) return { layer: null, reason: both('fetch 抓取的地点名称，只供 names 整理楼名时用', 'named places from fetch, used only by names') };
 	if (points > areas && points > lines) {
 		return {
 			layer: null,

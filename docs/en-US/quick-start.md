@@ -86,6 +86,7 @@ campus-map-builder inspect raw/buildings.geojson --write
 
 - With several layers, pass all files at once (`inspect raw/buildings.geojson raw/corridors.geojson`), so that `inspect` can check that they share building ids.
 - Pass the routing data along: `inspect raw/buildings.geojson raw/paths.geojson raw/entrances.geojson --write`. Outdoor paths, entrances, elevators and stairs are recognised by the file name or by OpenStreetMap fields and go in `routing`; indoor lines alone get `"routing": {}`.
+- One file with hallways, elevators and stairs is split by its `kind` field; see [drawing indoor lines](indoor-lines.md).
 - A file that is of no use yet, such as elevators without indoor lines, is not added, and `inspect` says why.
 - `--write` only fills gaps; existing mappings stay as they are.
 - If the guess is wrong, name it with `--layer`, one kind of file at a time: one of the four layers, or `outdoor`, `entrances`, `elevators`, `stairs`.

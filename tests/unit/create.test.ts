@@ -72,6 +72,24 @@ describe('create', () => {
 		assert.equal((await json('campus', 'campus-map.config.json')).routing.sources.entrances.inputs[0].file, 'raw/entrances.geojson');
 	});
 
+	it('plans indoor routes from lines and points drawn in one file', async () => {
+		const at = (x: number, y: number) => [10 + x / 78_850, 45 + y / 111_195];
+		const box = (id: string, x: number) => ({ type: 'Feature', properties: { osmId: id }, geometry: { type: 'Polygon', coordinates: [[at(x, 0), at(x + 40, 0), at(x + 40, 20), at(x, 20), at(x, 0)]] } });
+		const hall = (building: string, floor: string, from: number[], to: number[]) => ({ type: 'Feature', properties: { kind: 'hallway', building, floor }, geometry: { type: 'LineString', coordinates: [from, to] } });
+		const lift = (floor: string) => ({ type: 'Feature', properties: { kind: 'elevator', building: 'way/1', floor }, geometry: { type: 'Point', coordinates: at(5, 10) } });
+		await folder('indoor', {
+			'raw/outlines.geojson': fc([box('way/1', 0), box('way/2', 50)]),
+			'raw/indoor.geojson': fc([hall('way/1', '1', at(5, 10), at(20, 10)), hall('way/1', '2', at(5, 10), at(38, 10)), hall('way/2', '2', at(38, 10), at(80, 10)), lift('1'), lift('2')])
+		});
+		const { code, stdout } = await create('indoor');
+		assert.equal(code, 0, stdout);
+		assert.match(stdout, /kind = hallway → routes, 3 features/);
+		assert.match(stdout, /kind = elevator → elevators, 2 features/);
+		assert.match(stdout, /2 of 2 buildings connect; 2 of 2 sampled/);
+		const manifest = await json('indoor', 'out/data/routing/manifest.json');
+		assert.equal(manifest.counts.verticalConnectorsByType.elevator, 1);
+	});
+
 	it('sorts out the names of OpenStreetMap outlines', async () => {
 		await folder('osm', { 'sources/osm/buildings.geojson': fc([square(10, { osmId: 'way/1', name: 'Alpha' }), square(10.01, { osmId: 'way/2' })]) });
 		const { code, stdout } = await create('osm');

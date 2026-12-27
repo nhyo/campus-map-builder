@@ -4,6 +4,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { BuilderConfig, InputSpec, LayerName } from '../config/types.ts';
 import { both, type Bilingual } from '../text.ts';
+import { whereMisses, type Where } from './split.ts';
 import type { LayerSuggestion } from './suggest.ts';
 import type { RoutingSuggestion } from './routing.ts';
 
@@ -11,12 +12,20 @@ export interface ConfigUpdate {
 	config: Record<string, any>;
 	added: { path: string; value: unknown }[];
 	kept: Bilingual[];
+	/** Data that an existing input leaves out or takes in by mistake; the config has to be changed by hand. */
+	missed: Bilingual[];
 }
 
 /** Path as written in the config: relative to its folder, with forward slashes. */
 export function configPath(baseDir: string, file: string): string {
 	return (relative(baseDir, file) || file).replaceAll('\\', '/');
 }
+
+const missedKinds = (at: string, path: string, where: Where) =>
+	both(
+		`${at} 已有 ${path}，但它的 where 没有正好选出这些要素；要改成 ${JSON.stringify(where)}`,
+		`${at} already has ${path}, but its where does not pick out exactly these features; it should be ${JSON.stringify(where)}`
+	);
 
 /**
  * `raw` is the config file as written; `merged` the same with its preset underneath and
@@ -31,18 +40,23 @@ export function planUpdate(
 	routing: RoutingSuggestion[] = []
 ): ConfigUpdate {
 	const config = structuredClone(raw);
-	const update: ConfigUpdate = { config, added: [], kept: [] };
-	for (const { layer, files, fields } of suggestions) {
+	const update: ConfigUpdate = { config, added: [], kept: [], missed: [] };
+	for (const { layer, files, where, fields } of suggestions) {
 		const present = (merged.inputs?.[layer] ?? []) as InputSpec[];
 		const fromPreset = present.length > 0 && !raw.inputs?.[layer];
 		const known = new Set(present.map((input) => resolveInput(input.file)));
 		const fresh = files.filter((file) => !known.has(resolve(file)));
+		for (const file of files) {
+			const filter = where?.[file];
+			const inputs = present.filter((input) => resolveInput(input.file) === resolve(file));
+			if (filter && inputs.length && inputs.every((input) => whereMisses(input.where, filter))) update.missed.push(missedKinds(`inputs.${layer}`, configPath(baseDir, resolve(file)), filter));
+		}
 		if (fromPreset && fresh.length) {
 			update.kept.push(both(`inputs.${layer} 由预设给出，没有加入新文件`, `inputs.${layer} comes from the preset; no file was added`));
 			continue;
 		}
 		for (const file of fresh) {
-			const value = { file: configPath(baseDir, resolve(file)) };
+			const value = { file: configPath(baseDir, resolve(file)), ...(where?.[file] ? { where: where[file] } : {}) };
 			config.inputs ??= {};
 			(config.inputs[layer] ??= []).push(value);
 			update.added.push({ path: `inputs.${layer}`, value });
@@ -100,12 +114,17 @@ function addRouting(
 		}
 	}
 
-	for (const { role, file, fields, objectId, open } of routing) {
+	for (const { role, file, where, fields, objectId, open } of routing) {
 		if (role === 'outdoor') continue;
 		const path = configPath(baseDir, resolve(file));
 		const at = `routing.sources.${role}`;
 		const present = merged.routing?.sources?.[role];
-		if (present?.inputs?.some((input) => resolveInput(input.file) === resolve(file))) {
+		const same = present?.inputs?.filter((input) => resolveInput(input.file) === resolve(file)) ?? [];
+		if (where && same.length && same.every((input) => whereMisses(input.where, where))) {
+			update.missed.push(missedKinds(at, path, where));
+			continue;
+		}
+		if (same.length) {
 			update.kept.push(both(`${at} 已有 ${path}，保持不变`, `${at} already has ${path}; left as it is`));
 			continue;
 		}
@@ -127,7 +146,7 @@ function addRouting(
 			continue;
 		}
 		const value = {
-			inputs: [{ file: path }],
+			inputs: [{ file: path, ...(where ? { where } : {}) }],
 			...(fields.length ? { fields: Object.fromEntries(fields.map((f) => [f.target, f.expression])) } : {}),
 			...(objectId ? { objectId } : {})
 		};

@@ -384,6 +384,7 @@ campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
     输出映射草稿和每条的依据，并检查各图层的 buildingId 是否一致；加 --write 时把草稿写进配置
     （写到 layers.<图层>.fields，只补空缺，不覆盖已有的映射，并列出改动）。没有依据的映射留空，不猜。
     室外道路（线或 OSM 快照）和入口、电梯、楼梯的点由文件名或 OSM 字段认出，写进 routing；
+    一个文件里有几种数据时，按 kind 等字段的值拆开，用 where 分别写进配置，列出没有用上的要素；
     build 还用不上的（例如没有室内通道线时的电梯）不写，说明原因，保证写完的配置能用
     提示词里的 map-fields 就是这个命令，不另设别名
 campus-map-builder names [--write] [--config path]

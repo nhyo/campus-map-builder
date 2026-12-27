@@ -30,6 +30,8 @@
 - `building`：与建筑轮廓的编号完全一致。来自 OpenStreetMap 的轮廓用 `osmId`，例如 `way/123`。
 - `floor`：照楼里的标牌写，例如 `1`、`2`、`B1`。两栋楼的层号可以不同。
 - 只画走廊、连廊和大厅里能走的线，不用画房间。
+- 知道门的位置时，可以加 `kind` 为 `entrance` 的点。
+- 室外道路不要画在这里，要单独存一个文件。
 
 ## 3. 接头怎么画
 
@@ -48,7 +50,19 @@
 
 ## 4. 写进配置
 
-导出 WGS 84（EPSG:4326）的 GeoJSON，存为 `raw/indoor.geojson`，把下面几节加进已有的配置：
+导出 WGS 84（EPSG:4326）的 GeoJSON，存为校园文件夹里的 `raw/indoor.geojson`，在它的上一级运行：
+
+```powershell
+campus-map-builder create my-campus
+```
+
+`create` 按 `kind` 把文件拆开，分别写进配置，再生成数据和网站。认不出的值和没有填 `kind` 的要素会列出来。只想写配置时，在校园文件夹里运行：
+
+```powershell
+campus-map-builder inspect raw/buildings.geojson raw/indoor.geojson --write
+```
+
+写出来的是下面这几节，需要时可以手工修改：
 
 ```json
 {

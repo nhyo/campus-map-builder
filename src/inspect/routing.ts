@@ -6,6 +6,7 @@ import type { Feature } from 'geojson';
 import { evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { coordKey, linesOf } from '../routing/geometry.ts';
 import { both, type Bilingual } from '../text.ts';
+import type { InputSpec } from '../config/types.ts';
 import type { FileProfile } from './profile.ts';
 import { BUILDING_ID, FLOOR, ROW_ID, byName, plain, suggestFields } from './suggest.ts';
 
@@ -23,6 +24,8 @@ export interface RoutingSuggestion {
 	role: RoutingRole;
 	file: string;
 	features: number;
+	/** The filter, when the file holds other kinds of features too. */
+	where?: NonNullable<InputSpec['where']>;
 	/** `routing.outdoor.source`, for outdoor paths. */
 	source?: 'osm-snapshot' | 'geojson';
 	fields: { target: string; expression: ExpressionInput; reason: Bilingual; uncovered: number }[];
@@ -37,7 +40,13 @@ const NAMES: Record<PointRole, RegExp> = {
 	elevators: /elevator|(^|[^a-z])lifts?([^a-z]|$)|电梯/i,
 	stairs: /stair|楼梯/i
 };
-const OUTDOOR = /outdoor|sidewalk|footway|footpath|walkway|pedestrian|street|(^|[^a-z])(paths?|roads?)([^a-z]|$)|步道|步行|道路|人行|室外/i;
+export const OUTDOOR = /outdoor|sidewalk|footway|footpath|walkway|pedestrian|street|(^|[^a-z])(paths?|roads?)([^a-z]|$)|步道|步行|道路|人行|室外/i;
+
+/** The kind of point a name stands for, when it stands for one. */
+export function pointRole(name: string): PointRole | null {
+	const matches = POINT_ROLES.filter((role) => NAMES[role].test(name));
+	return matches.length === 1 ? matches[0]! : null;
+}
 
 export function guessRole(profile: FileProfile): RoleGuess | null {
 	if (profile.snapshot) return { role: 'outdoor', reason: both('fetch 写出的 OSM 道路快照', 'the OSM snapshot of paths that fetch writes') };
@@ -54,9 +63,9 @@ export function guessRole(profile: FileProfile): RoleGuess | null {
 		return null;
 	}
 	if ((profile.geometryTypes.Point ?? 0) !== total) return null;
-	const matches = POINT_ROLES.filter((role) => NAMES[role].test(name));
-	if (matches.length === 1) return { role: matches[0]!, reason: both('点数据，由文件名判断', 'points, judging by the file name') };
-	if (!matches.length && mostly('entrance')) return { role: 'entrances', reason: both('点数据，有 OpenStreetMap 的 entrance 字段', 'points with the entrance field of OpenStreetMap') };
+	const role = pointRole(name);
+	if (role) return { role, reason: both('点数据，由文件名判断', 'points, judging by the file name') };
+	if (!POINT_ROLES.some((r) => NAMES[r].test(name)) && mostly('entrance')) return { role: 'entrances', reason: both('点数据，有 OpenStreetMap 的 entrance 字段', 'points with the entrance field of OpenStreetMap') };
 	return null;
 }
 

@@ -86,6 +86,7 @@ campus-map-builder inspect raw/buildings.geojson --write
 
 - 有几个图层时把文件一次给全（`inspect raw/buildings.geojson raw/corridors.geojson`），这样能检查各层的建筑编号是否一致。
 - 路线数据也一起给：`inspect raw/buildings.geojson raw/paths.geojson raw/entrances.geojson --write`。室外道路、入口、电梯和楼梯由文件名或 OpenStreetMap 字段认出，写进 `routing`；只有室内通道线时写入 `"routing": {}`。
+- 走廊、电梯和楼梯画在一个文件里时，按 `kind` 字段拆开，见[画室内通道线](indoor-lines.md)。
 - 暂时用不上的文件不会写入，并说明原因，例如没有室内通道线时的电梯。
 - `--write` 只补空缺，不改已有的映射。
 - 猜错时加 `--layer` 指定，一次给一种文件：四个图层名，或 `outdoor`、`entrances`、`elevators`、`stairs`。

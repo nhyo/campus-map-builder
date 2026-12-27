@@ -155,7 +155,7 @@ Builds the four display files, routing data, `build.json`, and reports from raw 
 campus-map-builder validate [--config path] [--data dir] [--bounds south,west,north,east]
 ```
 
-Checks display and routing data against JSON Schema runs `validateRouteData`, and checks that routes between the buildings can be planned. `--data` validates a copied build directory without requiring the original configuration path.
+Checks display and routing data against JSON Schema, runs `validateRouteData`, and checks that routes between the buildings can be planned. `--data` validates a copied build directory without requiring the original configuration path. Without `--bounds`, and without the box that `build` saved in the directory, coordinates are checked against the extent of the data itself, and routing coordinates more than about 10 km from the display data are errors; pass `--bounds` for a stricter check.
 
 ### `compare`
 

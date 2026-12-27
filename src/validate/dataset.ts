@@ -5,9 +5,9 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FeatureCollection } from 'geojson';
-import { buildRouteGraph, parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing/core';
+import { buildRouteGraph, parseRouteData, validateRouteData, type RawRouteData, type RouteData } from 'umn-campus-map/routing/core';
 import { LAYERS, LAYER_FILES, LINE_LAYERS, type Bounds, type LayerName } from '../config/types.ts';
-import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
+import { BoundsBuilder, expandBounds, insideBounds, positionsOf, type Position } from '../geo/basic.ts';
 import { IssueList } from '../report/issues.ts';
 import { checkNavigability, navigabilityIssues, type Navigability } from './navigability.ts';
 import { createSchemaValidators, type FileSchemaName } from './schemas.ts';
@@ -51,8 +51,30 @@ export interface DatasetValidation {
 export interface ValidateDatasetOptions {
 	/** Also plan routes between buildings. Skipped when the routing data has errors. */
 	navigability?: boolean;
-	/** Coordinates must fall in this box. Default: the display data's extent plus 300 m. */
+	/** Coordinates must fall in this box. Default: see `automaticBounds`. */
 	bounds?: Bounds | null;
+}
+
+/** Paths around a campus reach past its buildings, but not this far: anything beyond is taken for a mistake. */
+const FARTHEST_ROUTING_METERS = 10_000;
+
+/**
+ * The box of a data set that comes without one: the display data, and the routing data near it,
+ * plus 300 m. Routing data farther away stays outside, so that wrong coordinates are still found.
+ */
+function automaticBounds(display: Bounds, data: RouteData | null): Bounds {
+	const near = expandBounds(display, FARTHEST_ROUTING_METERS);
+	const box = new BoundsBuilder();
+	box.add([display.west, display.south]);
+	box.add([display.east, display.north]);
+	const add = (p: Position) => {
+		if (insideBounds(p, near)) box.add(p);
+	};
+	if (data) {
+		for (const { lng, lat } of [...data.nodes, ...data.accessPoints, ...data.verticalConnectors]) add([lng, lat]);
+		for (const edge of data.edges) for (const p of positionsOf(edge.geometry)) add(p);
+	}
+	return expandBounds(box.toBounds()!, DEFAULT_BOUNDS_MARGIN_METERS);
 }
 
 const readJson = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
@@ -91,7 +113,7 @@ export async function validateDataset(location: DatasetLocation, options: Valida
 	}
 
 	const dataBounds = box.toBounds();
-	const bounds = options.bounds ?? (dataBounds ? expandBounds(dataBounds, DEFAULT_BOUNDS_MARGIN_METERS) : null);
+	let bounds = options.bounds ?? (dataBounds && automaticBounds(dataBounds, null));
 	const routing: DatasetValidation['routing'] = { checked: false };
 
 	if (location.routingDir) {
@@ -138,6 +160,7 @@ export async function validateDataset(location: DatasetLocation, options: Valida
 			const manifest = raw.manifest as { thresholdsMeters?: Record<string, number>; network?: { name?: string }; counts?: Record<string, number> };
 			const thresholds = manifest.thresholdsMeters ?? {};
 			const data = parseRouteData(raw as unknown as RawRouteData);
+			if (!options.bounds && dataBounds) bounds = automaticBounds(dataBounds, data);
 			const report = validateRouteData(data, {
 				bounds: bounds ?? undefined,
 				knownSegmentIds: segmentIds,

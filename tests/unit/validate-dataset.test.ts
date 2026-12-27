@@ -23,6 +23,28 @@ describe('validateDataset on the library data', () => {
 		assert.equal(result.segmentIds.length, 121 + 27);
 		assert.equal(result.routing.navigability, undefined);
 	});
+	it('works out the bounds itself, paths beyond the buildings included', async () => {
+		const { issues, bounds } = await validateDataset({ displayDir, routingDir });
+		assert.deepEqual(issues.items.filter((i) => i.severity === 'error'), []);
+		assert.ok(bounds!.west < -93.2508 && bounds!.west > -93.4, JSON.stringify(bounds));
+	});
+	it('still finds coordinates far from the buildings', async () => {
+		const copy = await mkdtemp(join(tmpdir(), 'cmb-far-'));
+		try {
+			await cp(routingDir, copy, { recursive: true });
+			const path = join(copy, 'nodes.geojson');
+			const nodes = JSON.parse(await readFile(path, 'utf8'));
+			const [swapped, zero] = nodes.features;
+			swapped.geometry.coordinates.reverse();
+			zero.geometry.coordinates = [0, 0];
+			await writeFile(path, JSON.stringify(nodes));
+			const { issues } = await validateDataset({ displayDir, routingDir: copy });
+			const found = issues.items.find((i) => i.params?.check === 'coordinates');
+			assert.deepEqual([found?.severity, found?.params?.ids], ['error', [swapped.properties.id, zero.properties.id]]);
+		} finally {
+			await rm(copy, { recursive: true, force: true });
+		}
+	});
 	it('plans routes between the buildings when asked', async () => {
 		const { routing, issues } = await validateDataset({ displayDir, routingDir }, { bounds: TWIN_CITIES_BOUNDS, navigability: true });
 		const nav = routing.navigability!;

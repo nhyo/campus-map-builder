@@ -1,35 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Bounds } from '../config/types.ts';
 import { compareDisplay, compareRoutes, compareRouting, graphOf, readRoutingFiles, sampleRouteCases, type RouteCase } from '../compare/compare.ts';
 import { differenceCounts, renderComparison, type ComparisonResult, type ValidationSummary } from '../compare/report.ts';
-import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
-import { LAYERS, LAYER_FILES } from '../config/types.ts';
 import { locateDataset, validateDataset, type DatasetLocation } from '../validate/dataset.ts';
 import { both } from '../text.ts';
 import { EXIT, UsageError, print, type CommonOptions } from './common.ts';
 
-/** A data set's own box: display features, routing nodes and the outdoor network's box, plus 300 m. */
-function ownBounds(location: DatasetLocation, routing: Record<string, any> | null): Bounds | null {
-	const box = new BoundsBuilder();
-	for (const layer of LAYERS) {
-		const path = join(location.displayDir, LAYER_FILES[layer]);
-		if (!existsSync(path)) continue;
-		for (const f of JSON.parse(readFileSync(path, 'utf8')).features ?? []) for (const p of positionsOf(f.geometry)) box.add(p);
-	}
-	for (const f of routing?.nodes?.features ?? []) box.add(f.geometry.coordinates);
-	const bbox = routing?.manifest?.outdoorSource?.bbox as number[] | undefined;
-	if (bbox?.length === 4) {
-		box.add([bbox[1]!, bbox[0]!]);
-		box.add([bbox[3]!, bbox[2]!]);
-	}
-	const b = box.toBounds();
-	return b && expandBounds(b, 300);
-}
-
-async function validation(location: DatasetLocation, routing: Record<string, any> | null): Promise<ValidationSummary> {
-	const result = await validateDataset(location, { bounds: ownBounds(location, routing) });
+async function validation(location: DatasetLocation): Promise<ValidationSummary> {
+	const result = await validateDataset(location);
 	const byCheck: Record<string, number> = {};
 	for (const issue of result.issues.items) {
 		const key = issue.code === 'route-validation' ? String(issue.params?.check) : issue.code;
@@ -66,7 +45,7 @@ export async function runCompare(
 		generatedAt: new Date().toISOString(),
 		display: compareDisplay(la, lb),
 		routing: ra && rb ? compareRouting(ra, rb) : null,
-		validation: { a: await validation(la, ra), b: await validation(lb, rb) },
+		validation: { a: await validation(la), b: await validation(lb) },
 		routes
 	};
 	const markdown = renderComparison(result, options.lang);

@@ -155,7 +155,7 @@ campus-map-builder build [--config path] [--display-only]
 campus-map-builder validate [--config path] [--data dir] [--bounds south,west,north,east]
 ```
 
-检查显示数据和路线数据的 JSON Schema，执行 `validateRouteData`，并检查建筑之间能否规划出路线。使用 `--data` 可以校验复制到其他位置的生成目录，不需要原始配置路径仍然存在。
+检查显示数据和路线数据的 JSON Schema，执行 `validateRouteData`，并检查建筑之间能否规划出路线。使用 `--data` 可以校验复制到其他位置的生成目录，不需要原始配置路径仍然存在。没有给 `--bounds`、目录里也没有生成时的范围时，按数据自己的范围检查坐标，离显示数据约 10 公里以外的路线坐标算错误；要查得更严，用 `--bounds` 指定。
 
 ### `compare`
 

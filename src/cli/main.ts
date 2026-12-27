@@ -63,7 +63,7 @@ const USAGE: Bilingual = both(
   names     --write                写出 sources/names.json、names-pending.json 和 names-check.json，并接进配置
   build     --display-only         只生成显示数据
   validate  --data <目录>          数据目录（默认用配置的输出目录）
-            --bounds 南,西,北,东   坐标范围（默认取数据范围外扩 300 米）
+            --bounds 南,西,北,东   坐标范围（默认用生成时的范围，没有就取数据范围外扩 300 米）
   site      --out <目录>           输出目录（默认 <输出>/site）
             --build                同时运行 npm install 和 npm run build
   compare   --routes <文件>        两边都要规划的路线（JSON）
@@ -106,7 +106,7 @@ Options per command:
   names     --write                Save sources/names.json, names-pending.json and names-check.json; connect the config
   build     --display-only         Display data only
   validate  --data <dir>           Data set folder (default: the config's output)
-            --bounds s,w,n,e       Coordinate box (default: data extent + 300 m)
+            --bounds s,w,n,e       Coordinate box (default: the one from build, or data extent + 300 m)
   site      --out <dir>            Output folder (default: <output>/site)
             --build                Also run npm install and npm run build
   compare   --routes <file>        Routes to plan on both data sets (JSON)

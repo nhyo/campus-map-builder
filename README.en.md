@@ -2,6 +2,7 @@
 
 [简体中文](README.md) | **English**
 
+[![CI](https://github.com/nhyo/campus-map-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/nhyo/campus-map-builder/actions/workflows/ci.yml)
 [![Node.js >=24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Data format 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/campus-map-builder)
@@ -165,7 +166,7 @@ A successful build writes `out/build.json` with the format:
 campus-map-builder/build@1
 ```
 
-It records the builder, preset, runtime dependency version, input snapshots and indexes, output directories, generated files, validation status, generation time, network name, and bounds. Paths use relative paths and `/` separators, so the whole `out/` directory can be copied or archived for another project:
+It records the builder, preset, runtime dependency version, input snapshots and indexes, output directories, generated files, validation status, generation time, network name, and bounds. `input.hashes` holds the SHA-256 of every input file (snapshots, indexes and lookup tables), so you can tell which snapshot the data came from, for example by comparing with `Get-FileHash <file>` in PowerShell. Paths use relative paths and `/` separators, so the whole `out/` directory can be copied or archived for another project:
 
 ```powershell
 campus-map-builder validate --data path\to\copied\out
@@ -330,6 +331,8 @@ The generated site template is a working integration of these interfaces. It use
 npm run check
 npm test
 ```
+
+Pushes to `main` and pull requests run the type check, the unit tests (Linux and Windows) and the UMN end-to-end tests on GitHub. Without `UMN_CAMPUS_MAP_REPO`, the UMN tests count as `skipped` in a local run. The live-fetch test is started by hand on the Actions page (Live fetch).
 
 ## License
 

@@ -12,7 +12,7 @@ import { issueText } from '../report/issues.ts';
 import { renderJson, writeReport } from '../report/write.ts';
 import { buildRoutingData, writeRoutingData } from '../routing/build.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
-import { BUILD_FORMAT, listArtifactFiles, logicalPath, portableSiblingIndex } from './artifacts.ts';
+import { BUILD_FORMAT, hashFiles, listArtifactFiles, logicalPath, portableSiblingIndex, type FileHash } from './artifacts.ts';
 import { EXIT, print, t, versions, type CommonOptions } from './common.ts';
 
 /** Written next to the data: what the site generator and validate need to know. */
@@ -33,6 +33,8 @@ export interface BuildInfo {
 		sourceDirectory: string | null;
 		indexes: string[];
 		files: string[];
+		/** SHA-256 of every file the data was made from: `files`, `indexes` and lookup tables. */
+		hashes: FileHash[];
 	};
 	output: {
 		displayDirectory: string;
@@ -95,7 +97,7 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 			await rm(routingDir, { recursive: true, force: true });
 		}
 		const { builder, library } = versions();
-		const input = inputMetadata(loaded);
+		const input = await inputMetadata(loaded);
 		const validation = {
 			displayData: result.issues.items.some((issue) => issue.severity === 'error' && issue.layer && LAYERS.includes(issue.layer as never)) ? 'failed' as const : 'passed' as const,
 			schema: result.issues.items.some((issue) => issue.code === 'schema' && issue.severity === 'error') ? 'failed' as const : 'passed' as const,
@@ -227,21 +229,26 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 	}
 }
 
-function inputMetadata(loaded: Awaited<ReturnType<typeof loadConfig>>): BuildInfo['input'] {
+async function inputMetadata(loaded: Awaited<ReturnType<typeof loadConfig>>): Promise<BuildInfo['input']> {
 	const files = new Set<string>();
 	const indexes = new Set<string>();
+	const paths: string[] = [];
 	const add = (file: string): void => {
+		paths.push(file);
 		files.add(logicalPath(loaded.baseDir, file));
 		const index = portableSiblingIndex(loaded.baseDir, file);
-		if (index) indexes.add(index);
+		if (!index) return;
+		indexes.add(index);
+		paths.push(join(dirname(file), 'index.json'));
 	};
 	for (const inputs of Object.values(loaded.config.inputs ?? {})) for (const input of inputs ?? []) add(input.file);
 	for (const source of Object.values(loaded.routing?.sources ?? {})) for (const input of source?.inputs ?? []) add(input.file);
 	const outdoor = loaded.routing?.config.outdoor;
 	if (outdoor && outdoor.source !== 'none') add(outdoor.file);
+	for (const spec of Object.values(loaded.config.lookups ?? {})) if ('file' in spec) paths.push(spec.file);
 	const parts = [...files].map((file) => file.split('/')[0]).filter(Boolean);
 	const sourceDirectory = parts.length && parts.every((part) => part === parts[0]) ? parts[0]! : null;
-	return { sourceDirectory, indexes: [...indexes].sort(), files: [...files].sort() };
+	return { sourceDirectory, indexes: [...indexes].sort(), files: [...files].sort(), hashes: await hashFiles(loaded.baseDir, paths) };
 }
 
 async function publishPaths(stagingDir: string, outputDir: string, names: string[]): Promise<void> {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -75,6 +76,36 @@ describe('portable build artifacts', () => {
 		);
 		assert.equal(await runBuild({ config, vars: {}, lang: 'en', json: false }), 1);
 		assert.equal(await readFile(join(output, 'build.json'), 'utf8'), previousBuildInfo);
+	});
+
+	it('records the hash of every input: snapshots, index and lookup tables', async () => {
+		const files: Record<string, string> = {
+			'raw/hashed/routes.geojson': JSON.stringify({
+				type: 'FeatureCollection',
+				features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[-93.0, 44.0], [-92.999, 44.0]] }, properties: { building: 'A', floor: '1', id: 'r1' } }]
+			}),
+			'raw/hashed/index.json': '{"layers":[]}',
+			'names.json': '{"A":"Hall A"}'
+		};
+		await mkdir(join(dir, 'raw/hashed'));
+		for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text);
+		const config = join(dir, 'hashed.config.json');
+		await writeFile(
+			config,
+			JSON.stringify({
+				network: { name: 'Test Walk' },
+				inputs: { routes: [{ file: 'raw/hashed/routes.geojson' }] },
+				fields: { buildingId: 'building', floor: 'floor', featureId: 'id', buildingName: { field: 'building', lookup: 'names' } },
+				lookups: { names: { file: 'names.json' } },
+				output: { dir: 'hashed' }
+			})
+		);
+		assert.equal(await runBuild({ config, vars: {}, lang: 'en', json: false }), 0);
+		const { input } = JSON.parse(await readFile(join(dir, 'hashed/build.json'), 'utf8'));
+		assert.deepEqual(
+			input.hashes,
+			Object.keys(files).sort().map((file) => ({ file, sha256: createHash('sha256').update(files[file]!).digest('hex') }))
+		);
 	});
 
 	it('reports lines that share an id instead of failing while building routes', async () => {

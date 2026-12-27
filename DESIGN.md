@@ -488,6 +488,6 @@ campus-map-builder site [--config path] [--build]
 - **B2 抓取**：`fetch` 命令和三种适配器（§3.6）；UMN 预设列出库脚本的 17 个 ArcGIS 图层、网页地图的关闭草图和 OSM 范围（共 19 个数据源）；路径变量 `UMN_SOURCES`。
 - **B3 显示数据**：`compare` 命令；四层端到端，与库逐要素一致。
 - **B4 路线数据**：§5.2 的阶段 B 选项；离线（库的 `data/sources`）结果每条记录与库一致，固定路线和 50 对随机建筑的规划完全相同。
-- **B5 生成信息**：写进 `build.json` 和报告；`manifest.generator` 请库在 2.1.0 加入（§8 第 6 条）。
+- **B5 生成信息**：写进 `build.json` 和报告（输入文件的 SHA-256 在 `input.hashes`）；`manifest.generator` 请库在 2.1.0 加入（§8 第 6 条）。
 - **验收和报告**：`tests/e2e/umn-display.test.ts`、`umn-routing.test.ts`（离线，需要 `UMN_CAMPUS_MAP_REPO`）、`umn-live.test.ts`（在线，需要 `CMB_LIVE_FETCH=1`）。比对报告用 `compare --out` 重新生成。
 

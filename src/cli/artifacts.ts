@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 /** Portable metadata format for a generated builder data set. */
@@ -44,4 +45,21 @@ export async function listArtifactFiles(root: string): Promise<string[]> {
 export function portableSiblingIndex(baseDir: string, inputFile: string): string | null {
 	const index = join(dirname(inputFile), 'index.json');
 	return existsSync(index) ? logicalPath(baseDir, index) : null;
+}
+
+export interface FileHash {
+	/** Portable name, see logicalPath. */
+	file: string;
+	/** SHA-256 of the file's bytes, in hex. */
+	sha256: string;
+}
+
+/** Hashes of input files, sorted by name. A file that cannot be read is left out; the report says why. */
+export async function hashFiles(baseDir: string, paths: Iterable<string>): Promise<FileHash[]> {
+	const hashes: FileHash[] = [];
+	for (const path of new Set(paths)) {
+		const bytes = await readFile(path).catch(() => null);
+		if (bytes) hashes.push({ file: logicalPath(baseDir, path), sha256: createHash('sha256').update(bytes).digest('hex') });
+	}
+	return hashes.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }

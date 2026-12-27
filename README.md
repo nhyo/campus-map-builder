@@ -2,6 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
+[![CI](https://github.com/nhyo/campus-map-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/nhyo/campus-map-builder/actions/workflows/ci.yml)
 [![Node.js >=24](https://img.shields.io/badge/Node.js-%3E%3D24-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![数据格式 2.0.0](https://img.shields.io/badge/data%20format-2.0.0-2563eb)](https://github.com/nhyo/campus-map-builder)
@@ -165,7 +166,7 @@ campus-map-builder site [--config path] [--out dir] [--build]
 campus-map-builder/build@1
 ```
 
-它记录 builder、preset、运行时依赖版本、输入快照和索引、输出目录、生成文件清单、校验状态、生成时间、网络名称和数据范围。路径使用相对路径和 `/` 分隔符，因此整个 `out/` 目录可以复制或压缩后交给另一个项目：
+它记录 builder、preset、运行时依赖版本、输入快照和索引、输出目录、生成文件清单、校验状态、生成时间、网络名称和数据范围。`input.hashes` 是每个输入文件（快照、索引和名称对照表）的 SHA-256，可以用来确认数据出自哪一份快照，例如和 PowerShell 的 `Get-FileHash <文件>` 对照。路径使用相对路径和 `/` 分隔符，因此整个 `out/` 目录可以复制或压缩后交给另一个项目：
 
 ```powershell
 campus-map-builder validate --data path\to\copied\out
@@ -330,6 +331,8 @@ npm run test:umn
 npm run check
 npm test
 ```
+
+推送到 `main` 和提交 PR 时，GitHub 会自动运行类型检查、单元测试（Linux 和 Windows）以及 UMN 端到端测试。本地没有设置 `UMN_CAMPUS_MAP_REPO` 时，UMN 测试在结果里计为 `skipped`。联网抓取测试要在 Actions 页面手动启动（Live fetch）。
 
 ## 许可证
 

@@ -38,7 +38,7 @@ Node.js 24 or newer is required.
 Install the command:
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.5.1/campus-map-builder-0.5.1.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.6.0/campus-map-builder-0.6.0.tgz
 ```
 
 The examples below run from a source checkout. With the command installed, use `campus-map-builder` in place of `npm run cli --`.

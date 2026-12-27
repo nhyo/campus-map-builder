@@ -322,7 +322,7 @@ The generated site template is a working integration of these interfaces. It use
 
 ## How to use AI effectively
 
-- **Finding map data:** Give a browsing-capable AI the [map data discovery prompt](FIND_MAP_DATA_PROMPT.md) along with the school, campus and intended use. Ask it to trace source files or APIs, verify samples, and return acquisition steps, field mappings and missing layers. The prompt is written in Chinese and asks the AI to answer in your language.
+- **Finding map data:** Tell an AI that can browse and run commands: "Follow the fixed workflow (固定流程) in https://raw.githubusercontent.com/nhyo/campus-map-builder/main/FIND_MAP_DATA_PROMPT.md and make a campus map of [school, campus]". Or give a browsing-capable AI the [map data discovery prompt](FIND_MAP_DATA_PROMPT.md) along with the school, campus and intended use. Ask it to trace source files or APIs, verify samples, and return acquisition steps, field mappings and missing layers. The prompt is written in Chinese and asks the AI to answer in your language.
 - **Using or developing the builder:** Ask your AI coding tool to read [AI.md](AI.md) in full. Include your input files, the layers you want, whether you need routing, and the checks to run. The guide covers CLI workflows, a minimal config, build artifacts and where to find the relevant code.
 
 ## Development

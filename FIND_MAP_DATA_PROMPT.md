@@ -1,8 +1,12 @@
 # 校园地图数据检索提示词 · Campus map data discovery prompt
 
-把整份文件发给有浏览能力的 AI，并在同一条消息或对话里说明学校和校区。可以只提供一个学校名和地图链接，具体图层按实际发现逐项补齐。用英文或其他语言提交任务时，按用户所用语言交付结果。
+把整份文件发给能浏览网页、最好也能运行命令的 AI，并在同一条消息或对话里说明学校和校区。可以只提供一个学校名，具体图层按实际发现逐项补齐。AI 能打开网址时，一句话就够：
 
-示例请求
+> 按 https://raw.githubusercontent.com/nhyo/campus-map-builder/main/FIND_MAP_DATA_PROMPT.md 的固定流程，做【学校 · 校区】的校园地图。
+
+用英文或其他语言提交任务时，按用户所用语言交付结果。
+
+只想找资料、不做地图时，这样说：
 
 > 帮我找【学校 · 校区】可用于公开校园地图的建筑轮廓和室外步道。优先查学校导览站和开源项目。如果只有小程序入口，也请追查有公开说明的地图数据。另请说明有没有足够的资料做室内路线。
 
@@ -12,11 +16,93 @@
 
 从用户消息提取学校正式名称及别名、国家或城市、校区名称、范围、地图用途、所需图层、已知链接和预期用途（本地试用或发布）。只有学校或校区的歧义会导致查到不同地点时才先询问。否则写明假设并开始查找。若用户只要求展示，优先建筑轮廓。涉及路线时，分别寻找室内通道线、换层连接、入口、电梯、楼梯和室外步行网络。
 
-如果环境里有 builder 仓库，读取 `AI.md`、`schemas/config.schema.json` 和相关 preset，并以实际代码为准。没有仓库时按下文交付数据和映射建议，注明配置验证状态。
+能运行命令时按[固定流程](#固定流程)做，后面各节是其中各步的细则。如果环境里有 builder 仓库，读取 `AI.md`、`schemas/config.schema.json` 和相关 preset，并以实际代码为准。既没有仓库又不能安装时，按下文交付数据和映射建议，注明配置验证状态。
+
+## 固定流程
+
+能运行命令时，按顺序做完下面各步，不要跳步，也不要另写脚本代替已有的命令。用户只说了学校名也从这里开始。不能运行命令时，说明原因，按后面各节交付资料和待运行的命令。
+
+### 第 1 步：安装
+
+需要 Node.js 24 或更高版本（`node --version`）。版本不够时请用户升级。
+
+```text
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.7.0/campus-map-builder-0.7.0.tgz
+campus-map-builder --help
+```
+
+没有全局安装权限时，去掉 `-g` 装在任务目录，之后用 `npx campus-map-builder` 代替 `campus-map-builder`。已经在 builder 仓库里时，运行 `npm ci`，用 `npm run cli --` 代替。[Releases](https://github.com/nhyo/campus-map-builder/releases) 有更新的版本时用新版。
+
+### 第 2 步：确定校区边界
+
+打开 `https://nominatim.openstreetmap.org/search?format=jsonv2&q=学校名`，或在 openstreetmap.org 搜索。先只用学校名，再试“学校 校区”和英文名，因为 OSM 不一定记了校区名。选 `category` 为 `amenity`、`type` 为 `university`、`college` 或 `school` 的结果，编号是 `osm_type/osm_id`，要用 `way` 或 `relation`，不能用 `node`。
+
+- `category` 是 `building` 的结果只是一栋楼，不是校区。
+- 用命令行查询时，名称要按 UTF-8 做百分号编码，例如用 `encodeURIComponent`。返回毫不相关的地点，多半是终端把中文传错了。
+- 不同城市或国家可能有同名学校，按显示的地址区分。
+
+打开 `https://www.openstreetmap.org/way/编号`（或 `relation`）看边界，核对城市、校区和范围。有多个校区而用户没有指定时，先问用户要哪一个。OSM 没有边界时，改用 `"area": { "bbox": [南, 西, 北, 东] }`，并在报告里写明范围是自己划的。
+
+### 第 3 步：抓取底稿
+
+```text
+campus-map-builder init my-campus --name "学校 · 校区"
+cd my-campus
+```
+
+在 `campus-map.config.json` 里加上（换成查到的编号）：
+
+```json
+"fetch": {
+  "overpass": {
+    "area": { "osm": "way/1330709889" },
+    "buildings": true,
+    "places": true
+  }
+}
+```
+
+```text
+campus-map-builder fetch
+campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder names --write
+```
+
+记下建筑总数、有名称的数量和 `names` 的分类结果，作为补全前的基线。Overpass 繁忙时等几分钟重试，不要换成截图或猜测的数据。建筑数量明显少于卫星图或官方地图时，先检查边界。
+
+### 第 4 步：找更好的来源
+
+按[联网搜索](#联网搜索)查官方 GIS、开放数据和开源项目，按[验证每个候选](#验证每个候选)检查。找到更完整的轮廓或室内通道线再替换或补充底稿；没有找到就继续用 OSM，写明查过哪些渠道。
+
+`names` 只处理 OSM 建筑。改用学校自己的轮廓时，名称用学校数据里的字段，不运行 `names`。
+
+### 第 5 步：核对名称
+
+按[补全建筑名称](#补全建筑名称)的第 2 到第 5 小节做，每补一批就运行一次 `campus-map-builder names --write`。满足下面三条才能进入下一步：
+
+- 500 平方米以上的待核对建筑逐栋查过，每栋是 `confirmed`、`checked`，或在报告里写明候选和原因。
+- 找过学校的楼名单，并写进 `sources/name-lists.json` 比对过；没有找到的写明查过哪里。
+- `sources/names-check.json` 的 `unproven` 里剩下的，逐条写明缺什么。
+
+数量太多、一次做不完时，按面积从大到小做，如实报告做到哪里。
+
+### 第 6 步：生成和检查
+
+```text
+campus-map-builder build
+campus-map-builder validate
+campus-map-builder site --build
+```
+
+读 `out/report.md`：有错误就回到出错的步骤改，警告逐条处理或说明。然后运行 `npm run preview --prefix out/site`，打开网站，检查建筑与底图重合，搜索图书馆、主楼和食堂能找到。没有浏览器时写明网站没有打开看过。
+
+### 第 7 步：交付
+
+按[交付格式](#交付格式)报告，开头用一句话分清三件事：地图能用来做什么、有多少楼名经过两个以上来源核对、有多少只来自 OSM 或仍然无名。没有室内通道线时写明只能做展示地图。公开时必须署名“© OpenStreetMap contributors”。
 
 ## 联网搜索
 
-**先查 OpenStreetMap，得到可用的底稿。** 在 openstreetmap.org 或 Nominatim 找到校区边界的编号（`way/数字` 或 `relation/数字`）。有 builder 时，把 `"fetch": { "overpass": { "area": { "osm": "way/数字" }, "buildings": true, "places": true } }` 写进配置，运行 `fetch`，得到 `sources/osm/` 下的 `buildings.geojson`、`places.geojson` 和 `ways.json`，不用另写转换脚本。没有 builder 时，用 Overpass 查询边界内的 `building`、`highway`、`entrance` 和 `indoor`。记录各类数量和有名称的建筑比例。有建筑没有名称时，按[补全建筑名称](#补全建筑名称)处理，这是默认步骤，不用等用户提出。然后继续查下表的渠道，寻找更完整或更权威的来源，尤其是 OSM 通常缺少的室内通道、楼层和入口。普通网页搜索没有结果时，直接打开学校官网的访客页和地图页，并在代码托管平台内搜索。
+**先查 OpenStreetMap，得到可用的底稿。** 在 openstreetmap.org 或 Nominatim 找到校区边界的编号（`way/数字` 或 `relation/数字`）。有 builder 时，按固定流程第 3 步抓取，得到 `sources/osm/` 下的 `buildings.geojson`、`places.geojson` 和 `ways.json`，不用另写转换脚本。没有 builder 时，用 Overpass 查询边界内的 `building`、`highway`、`entrance` 和 `indoor`。记录各类数量和有名称的建筑比例。有建筑没有名称时，按[补全建筑名称](#补全建筑名称)处理，这是默认步骤，不用等用户提出。然后继续查下表的渠道，寻找更完整或更权威的来源，尤其是 OSM 通常缺少的室内通道、楼层和入口。普通网页搜索没有结果时，直接打开学校官网的访客页和地图页，并在代码托管平台内搜索。
 
 用学校的当地语言及英文名称、简称、曾用名、不同校区名和典型建筑名交叉搜索。目标图层分别尝试 `校园地图`、`校园导览`、`楼层平面图`、`无障碍`、`楼宇轮廓`、`校园步道`、`campus map`、`wayfinding`、`floor plan`、`footprint`、`accessibility`、`pedestrian network`、`GeoJSON`、`FeatureServer`、`WFS` 或当地语言里的对应术语。至少覆盖与目标地区和图层相关的渠道，并记录查过但只有展示页面或没有证据的渠道。
 
@@ -151,7 +237,7 @@ OSM 在楼内的同名地点或名称标签算一个来源，由 `names` 自动�
 
 `name` 照抄来源的原文，`date` 是查看日期。只写自己打开过、并在页面上看到这个名称的网址；搜索结果摘要不算。工具只检查记录是否齐全，网址是否属实由你负责。原来有名称但需要改成全称的建筑也这样写。然后再运行一次 `names --write`：`confirmed` 和 `checked` 会保留，其余重新计算，待核对清单随之更新。最后运行 `build` 和 `validate`。报告里的 `fallback-rule-used` 提示是正常的，表示没有补充的建筑用了原来的名称。
 
-其他 `status`（`alias`、`part`、`function`、`address`、`occupant`、`area`、`qualified`）由命令生成，不要手工修改，含义见[配置参考](docs/zh-CN/configuration.md#没有名称的建筑)。
+其他 `status`（`alias`、`part`、`function`、`address`、`occupant`、`area`、`qualified`）由命令生成，不要手工修改，含义见[配置参考](https://github.com/nhyo/campus-map-builder/blob/main/docs/zh-CN/configuration.md#没有名称的建筑)。
 
 ### 5. 验收
 

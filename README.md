@@ -322,7 +322,7 @@ npm run test:umn
 
 ## 如何高效使用 AI
 
-- **还没有地图数据**：把[地图数据检索提示词](FIND_MAP_DATA_PROMPT.md)交给有浏览能力的 AI，再提供学校、校区和地图用途。AI 会追查原始文件或接口、验证数据样本，并给出获取方式、字段映射和缺失图层。
+- **还没有地图数据**：对能浏览网页和运行命令的 AI 说“按 https://raw.githubusercontent.com/nhyo/campus-map-builder/main/FIND_MAP_DATA_PROMPT.md 的固定流程，做【学校 · 校区】的校园地图”。也可以把[地图数据检索提示词](FIND_MAP_DATA_PROMPT.md)交给有浏览能力的 AI，再提供学校、校区和地图用途。AI 会追查原始文件或接口、验证数据样本，并给出获取方式、字段映射和缺失图层。
 - **已有数据，或需要开发 builder**：先让 AI 完整阅读 [AI.md](AI.md)，再告诉它本次的输入文件、目标图层、是否需要寻路，以及要运行的验证。文件包含 CLI 工作流、最小配置示例、交接格式和源码索引。
 
 ## 开发

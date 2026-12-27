@@ -42,3 +42,20 @@ describe('umn-campus-map from the Release', () => {
 		assert.equal(lines(feature({ buildingId: 'A', floor: '1' })), false, 'featureId is required on lines');
 	});
 });
+
+describe('install commands', () => {
+	it('name the current version, in the guides and in the prompt', async () => {
+		const read = (file: string) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+		const { version } = JSON.parse(await read('package.json'));
+		for (const file of ['README.md', 'README.en.md', 'docs/en-US/quick-start.md', 'docs/zh-CN/quick-start.md', 'FIND_MAP_DATA_PROMPT.md']) {
+			const found = [...(await read(file)).matchAll(/campus-map-builder\/releases\/download\/v([\d.]+)\/campus-map-builder-([\d.]+)\.tgz/g)];
+			assert.ok(found.length, file);
+			for (const [, tag, name] of found) assert.deepEqual([tag, name], [version, version], file);
+		}
+	});
+	it('the prompt links only to its own sections and to full addresses', async () => {
+		const prompt = await readFile(new URL('../FIND_MAP_DATA_PROMPT.md', import.meta.url), 'utf8');
+		const headings = new Set([...prompt.matchAll(/^#+ (.+)$/gm)].map(([, title]) => `#${title!.trim().toLowerCase().replace(/[^\p{L}\p{N} -]/gu, '').replaceAll(' ', '-')}`));
+		for (const [, target] of prompt.matchAll(/\]\(([^)]+)\)/g)) assert.ok(/^https?:/.test(target!) || headings.has(target!), target);
+	});
+});

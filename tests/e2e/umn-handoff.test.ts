@@ -7,12 +7,13 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { after, before, describe, it } from 'node:test';
+import { after, before, it } from 'node:test';
 import { loadRouteGraph, planHybridRoute, validatePlannedRoute, type RouteDataSources } from 'umn-campus-map/routing/core';
 import { libraryDataInSite } from '../../src/site/generate.ts';
 import { runBuild, type BuildInfo } from '../../src/cli/build.ts';
 import { runSite } from '../../src/cli/site.ts';
 import { runValidate } from '../../src/cli/validate.ts';
+import { repo, snapshotSuite, sources } from './umn-suite.ts';
 
 interface RouteCase {
 	name: string;
@@ -22,17 +23,9 @@ interface RouteCase {
 	allowFullExternalFallback?: boolean;
 }
 
-const repo = process.env.UMN_CAMPUS_MAP_REPO;
-const sources = repo ? join(repo, 'data', 'sources') : '';
-const skip = !repo
-	? 'UMN_CAMPUS_MAP_REPO is not set (path of the umn-campus-map repository)'
-	: !existsSync(join(sources, 'arcgis', 'GW_ROUTE.geojson')) || !existsSync(join(sources, 'osm', 'ways.json'))
-		? `no ArcGIS / OSM snapshots under ${sources}`
-		: false;
-
 const ROUTES = JSON.parse(await readFile(new URL('./umn-routes.json', import.meta.url), 'utf8')) as RouteCase[];
 
-describe('UMN generated-directory handoff', { skip, timeout: 20 * 60_000 }, () => {
+snapshotSuite('UMN generated-directory handoff', () => {
 	let dir: string;
 	let config: string;
 	let output: string;

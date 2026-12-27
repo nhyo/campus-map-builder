@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, before, describe, it } from 'node:test';
+import { after, before, it } from 'node:test';
 import { compareDisplay, compareRoutes, compareRouting, graphOf, readRoutingFiles, type DisplayLayerComparison, type RouteCase, type RouteComparison, type RoutingComparison } from '../../src/compare/compare.ts';
 import { renderComparison } from '../../src/compare/report.ts';
 import { resolveConfig } from '../../src/config/load.ts';
@@ -25,13 +25,14 @@ import { buildDisplayData } from '../../src/display/build.ts';
 import { writeDisplayData } from '../../src/display/write.ts';
 import { runFetch } from '../../src/fetch/run.ts';
 import { buildRoutingData, writeRoutingData } from '../../src/routing/build.ts';
+import { suite } from './umn-suite.ts';
 
 const skip = process.env.CMB_LIVE_FETCH === '1' ? false : 'set CMB_LIVE_FETCH=1 to fetch the UMN sources from the live services';
 const libData = dirname(dirname(fileURLToPath(import.meta.resolve('umn-campus-map/data/routing/manifest.json'))));
 const ROUTES = JSON.parse(readFileSync(new URL('./umn-routes.json', import.meta.url), 'utf8')) as RouteCase[];
 const INDOOR = new Set(['Keller Hall 04 → 02', 'Keller Hall 04 → Walter Library, step-free', 'Keller Hall 04 → Walter Library, step-free, known accessible only']);
 
-describe('UMN from the live services', { skip, timeout: 20 * 60_000 }, () => {
+suite('UMN from the live services', skip, () => {
 	let dir: string;
 	let failed: { name: string; error: string }[];
 	let display: DisplayLayerComparison[];

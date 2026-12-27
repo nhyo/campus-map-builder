@@ -8,12 +8,12 @@
 // layer from umn-campus-map/building-info, the library's published table.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, before, describe, it } from 'node:test';
+import { after, before, it } from 'node:test';
 import { buildingInfo } from 'umn-campus-map/building-info';
 import { compareRoutes, compareRouting, graphOf, readRoutingFiles, sampleRouteCases, type RouteCase, type RouteComparison, type RoutingComparison } from '../../src/compare/compare.ts';
 import { resolveConfig } from '../../src/config/load.ts';
@@ -23,19 +23,12 @@ import { clearIndexCache } from '../../src/fetch/source-index.ts';
 import { BoundsBuilder, expandBounds } from '../../src/geo/basic.ts';
 import { buildRoutingData, writeRoutingData } from '../../src/routing/build.ts';
 import { validateDataset } from '../../src/validate/dataset.ts';
-
-const repo = process.env.UMN_CAMPUS_MAP_REPO;
-const sources = repo ? join(repo, 'data', 'sources') : '';
-const skip = !repo
-	? 'UMN_CAMPUS_MAP_REPO is not set (path of the umn-campus-map repository)'
-	: !existsSync(join(sources, 'arcgis', 'GW_ROUTE.geojson')) || !existsSync(join(sources, 'osm', 'ways.json'))
-		? `no ArcGIS / OSM snapshots under ${sources}`
-		: false;
+import { snapshotSuite, sources } from './umn-suite.ts';
 
 const libDir = dirname(fileURLToPath(import.meta.resolve('umn-campus-map/data/routing/manifest.json')));
 const ROUTES = JSON.parse(readFileSync(new URL('./umn-routes.json', import.meta.url), 'utf8')) as RouteCase[];
 
-describe('UMN routing data from the official snapshots', { skip }, () => {
+snapshotSuite('UMN routing data from the official snapshots', () => {
 	let dir: string;
 	let comparison: RoutingComparison;
 	let routes: RouteComparison[];

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # The UMN suites need the snapshots: they run in the job below and show up as skipped here.
+      - run: npm test
+      - name: The compiled command starts
+        run: node dist/cli/main.js --help
+
+  umn:
+    name: UMN data against umn-campus-map
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The snapshots of the release that package.json uses: the tests compare with its data.
+      - id: library
+        run: echo "version=$(node -p "require('./node_modules/umn-campus-map/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: nhyo/umn-campus-map
+          ref: v${{ steps.library.outputs.version }}
+          path: umn-campus-map
+          sparse-checkout: data/sources
+      - run: npm run test:umn
+        env:
+          UMN_CAMPUS_MAP_REPO: ${{ github.workspace }}/umn-campus-map

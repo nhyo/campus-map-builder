@@ -6,27 +6,20 @@
 // freshly fetched data is in umn-live.test.ts (CMB_LIVE_FETCH=1).
 
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { after, before, describe, it } from 'node:test';
+import { after, before, it } from 'node:test';
 import { compareDisplay, type DisplayLayerComparison } from '../../src/compare/compare.ts';
 import { resolveConfig } from '../../src/config/load.ts';
 import { buildDisplayData, type DisplayBuildResult } from '../../src/display/build.ts';
 import { writeDisplayData } from '../../src/display/write.ts';
+import { snapshotSuite, sources } from './umn-suite.ts';
 
-const repo = process.env.UMN_CAMPUS_MAP_REPO;
-const sources = repo ? join(repo, 'data', 'sources') : '';
-const skip = !repo
-	? 'UMN_CAMPUS_MAP_REPO is not set (path of the umn-campus-map repository)'
-	: !existsSync(join(sources, 'arcgis', 'GW_FP_GROSS_AREA.geojson'))
-		? `no ArcGIS snapshots in ${sources}/arcgis`
-		: false;
 const libraryDisplay = dirname(fileURLToPath(import.meta.resolve('umn-campus-map/data/gopher-way/routes.geojson')));
 
-describe('UMN display data from the official layers', { skip }, () => {
+snapshotSuite('UMN display data from the official layers', () => {
 	let dir: string;
 	let result: DisplayBuildResult;
 	let comparison: DisplayLayerComparison[];

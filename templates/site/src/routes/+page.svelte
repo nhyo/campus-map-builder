@@ -7,6 +7,7 @@
 	import RoutePanel from '#lib/RoutePanel.svelte';
 	import { createMapPicker } from '#lib/map-picker.js';
 	import { parseRouteLink } from '#lib/route-link.js';
+	import { isUnnamed, placesOf, searchPlaces } from '#lib/places.js';
 	import { FULL, HALF, settle, type SheetState } from '#lib/sheet.js';
 
 	type Locale = (typeof LOCALES)[number];
@@ -52,12 +53,13 @@
 	let dragHeight = $state<number | null>(null);
 	let drag: { y: number; height: number; moved: boolean } | null = null;
 
-	const buildings = $derived.by(() => {
-		const all = index?.buildings ?? [];
-		const q = query.trim().toLowerCase();
-		if (!q) return all;
-		return all.filter((b) => b.name.toLowerCase().includes(q) || b.id.toLowerCase().includes(q));
+	// Sorted like the lists of the route panel, with a text for buildings without a name.
+	const allBuildings = $derived.by(() => {
+		const byId = new Map(index?.buildings.map((b) => [b.id, b]));
+		return placesOf(index?.buildings ?? [], locale, { unnamed: m.unnamed, near: m.near }).map(({ id, name }) => ({ ...byId.get(id)!, name }));
 	});
+	const buildings = $derived(searchPlaces(allBuildings, query));
+	const nameOf = (building: { id: string; name: string }) => (isUnnamed(building) ? m.unnamed : building.name);
 	const selected = $derived(index?.buildings.find((b) => b.id === selectedBuildingId) ?? null);
 	const segment = $derived(index?.segments.find((s) => s.id === selectedSegmentId) ?? null);
 	const segmentBuilding = $derived(index?.buildings.find((b) => b.id === segment?.buildingId) ?? null);
@@ -196,7 +198,7 @@
 
 		<div class="panel" id="panel" bind:this={panelElement}>
 			{#if tab === 'route'}
-				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} wayNames={site.routing.wayNames} detailed={!ownOutdoorText} outdoorOnly={!site.indoorLines} {picker} {showMap} bind:plannedRoute />
+				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} wayNames={site.routing.wayNames} detailed={!ownOutdoorText} outdoorOnly={!site.indoorLines} {picker} {showMap} showForm={() => (sheet = 'full')} bind:plannedRoute />
 			{:else if status === 'error'}
 				<p role="alert">{m.loadError}</p>
 			{:else if !index}
@@ -204,7 +206,7 @@
 			{:else if selected}
 				<section class="details" aria-labelledby="building-name">
 					<button type="button" class="link" onclick={clearSelection}>← {m.back}</button>
-					<h2 id="building-name">{selected.name}</h2>
+					<h2 id="building-name">{nameOf(selected)}</h2>
 					<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
 					<h3>{m.floors}</h3>
 					<div class="floors">
@@ -250,7 +252,7 @@
 						<dt>{m.segmentId}</dt>
 						<dd>{segment.id}</dd>
 						<dt>{m.building}</dt>
-						<dd>{segmentBuilding?.name ?? segment.buildingName}</dd>
+						<dd>{segmentBuilding ? nameOf(segmentBuilding) : segment.buildingName}</dd>
 						<dt>{m.floor}</dt>
 						<dd>{floorText(segmentBuilding?.floors.find((f) => f.code === segment.floor) ?? { code: segment.floor, label: segment.floor }, locale)}</dd>
 						<dt>{m.length}</dt>

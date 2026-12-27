@@ -28,21 +28,23 @@
 	import { canStartAt, loadGraph, planRoute } from '#lib/route.js';
 	import { currentLocation } from '#lib/location.js';
 	import { buildingsAt } from '#lib/map-picker.js';
+	import { placesOf } from '#lib/places.js';
+	import PlaceSearch from '#lib/PlaceSearch.svelte';
 	import { formatRouteLink, parseRouteLink } from '#lib/route-link.js';
 	import { outdoorSteps } from '#lib/directions.js';
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 	import { PHONE } from '#lib/sheet.js';
 
-	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, wayNames: boolean, detailed: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, plannedRoute: any }} */
-	let { m, locale, labels, index, allowUnknownAccessibility, wayNames, detailed, outdoorOnly, picker, showMap, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, wayNames: boolean, detailed: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, showForm: () => void, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, wayNames, detailed, outdoorOnly, picker, showMap, showForm, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
 	let loadError = $state('');
 	let planning = $state(false);
 
-	/** Select value of an endpoint that is a point on the map, not a building. */
+	/** Id of an endpoint that is a point on the map, not a building. */
 	const ON_MAP = '@map';
 	/** Which end the next map click sets: 'origin', 'destination' or null. */
 	let picking = $state(null);
@@ -93,11 +95,11 @@
 		roughMeters = 0;
 	}
 
-	/** A building was chosen from the list. */
-	function changed(side) {
-		if (side === 'origin') originFloor = '';
-		else destinationFloor = '';
-		pins[side] = (side === 'origin' ? originId : destinationId) === ON_MAP ? points[side] : null;
+	/** A building was chosen from the list, or the field was emptied. */
+	function changed(side, id) {
+		if (side === 'origin') [originId, originFloor] = [id, ''];
+		else [destinationId, destinationFloor] = [id, ''];
+		pins[side] = id === ON_MAP ? points[side] : null;
 		located[side] = !!pins[side] && !!points[side]?.located;
 		roughMeters = 0;
 		pickError = null;
@@ -222,9 +224,20 @@
 		}
 	}
 
-	const buildings = $derived(
-		[...(graph?.buildings ?? [])].sort((a, b) => a.name.localeCompare(b.name, locale))
-	);
+	const buildings = $derived(graph?.buildings ?? []);
+	const places = $derived(placesOf(buildings, locale, { unnamed: m.unnamed, near: m.near }));
+	const mapPlace = (point) => (point ? { id: ON_MAP, name: point.located ? m.myLocation : m.mapPoint, hint: '', unnamed: false } : null);
+	/** The graph with a name for every building, for the steps and the map. */
+	const namedGraph = $derived.by(() => {
+		const names = new Map(places.map((place) => [place.id, place.name]));
+		return graph && { ...graph, buildings: buildings.map((b) => ({ ...b, name: names.get(b.id) ?? b.name })) };
+	});
+
+	/** The list under a field needs room; on a phone the keyboard takes half the screen as well. */
+	function opened() {
+		picking = null;
+		showForm();
+	}
 	const floorsOf = (id) => index?.buildings.find((b) => b.id === id)?.floors.filter((f) => f.code !== 'unspecified') ?? [];
 
 	const samePlace = $derived(!!originId && originId === destinationId && originId !== ON_MAP && originFloor === destinationFloor);
@@ -240,7 +253,7 @@
 				if (id === ON_MAP) return { lat: points[side].lat, lng: points[side].lng, label: points[side].located ? m.myLocation : m.mapPoint };
 				return floor ? { buildingId: id, floor } : { buildingId: id };
 			};
-			const planned = await planRoute(graph, {
+			const planned = await planRoute(namedGraph, {
 				origin: endpoint('origin', originId, originFloor),
 				destination: endpoint('destination', destinationId, destinationFloor),
 				accessible,
@@ -292,7 +305,7 @@
 		result?.route.status === 'success'
 			? result.route.legs.flatMap((leg, i, legs) => {
 					// Going into a building has a step of its own.
-					const outdoor = detailed && outdoorSteps(graph, leg, result.names, { first: i === 0, arrive: legs[i + 1]?.mode !== 'entrance' });
+					const outdoor = detailed && outdoorSteps(namedGraph, leg, result.names, { first: i === 0, arrive: legs[i + 1]?.mode !== 'entrance' });
 					return outdoor ? outdoor.map(m.outdoorStep) : (leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions);
 				})
 			: []
@@ -314,16 +327,7 @@
 		<p role="alert">{m.routeLoadError}</p>
 	{:else}
 		{#if linkError}<p class="error" role="alert">{m.linkError}</p>{/if}
-		<label>
-			<span>{m.origin}</span>
-			<select bind:value={originId} onchange={() => changed('origin')}>
-				<option value="">{m.chooseBuilding}</option>
-				{#if points.origin}<option value={ON_MAP}>{points.origin.located ? m.myLocation : m.mapPoint}</option>{/if}
-				{#each buildings as building (building.id)}
-					<option value={building.id}>{building.name}</option>
-				{/each}
-			</select>
-		</label>
+		<PlaceSearch {m} label={m.origin} {places} extra={mapPlace(points.origin)} value={originId} onchoose={(id) => changed('origin', id)} onopen={opened} />
 		<div class="picks">
 			<button type="button" class="pick" disabled={locating} onclick={useMyLocation}>{locating ? m.locating : m.useMyLocation}</button>
 			<button type="button" class="pick" aria-pressed={picking === 'origin'} onclick={() => togglePick('origin')}>
@@ -344,16 +348,7 @@
 			</label>
 		{/if}
 		<button type="button" class="link" onclick={swap}>⇅ {m.swap}</button>
-		<label>
-			<span>{m.destination}</span>
-			<select bind:value={destinationId} onchange={() => changed('destination')}>
-				<option value="">{m.chooseBuilding}</option>
-				{#if points.destination}<option value={ON_MAP}>{points.destination.located ? m.myLocation : m.mapPoint}</option>{/if}
-				{#each buildings as building (building.id)}
-					<option value={building.id}>{building.name}</option>
-				{/each}
-			</select>
-		</label>
+		<PlaceSearch {m} label={m.destination} {places} extra={mapPlace(points.destination)} value={destinationId} onchoose={(id) => changed('destination', id)} onopen={opened} />
 		<button type="button" class="pick" aria-pressed={picking === 'destination'} onclick={() => togglePick('destination')}>
 			{picking === 'destination' ? m.picking : m.pickDestination}
 		</button>

@@ -22,7 +22,7 @@
 <script>
 	// Route panel: origin and destination (building, floor), step-free option, the
 	// planned route's summary and steps. The route itself is drawn by CampusMap.
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { canStartAt, loadGraph, planRoute } from '#lib/route.js';
@@ -31,9 +31,10 @@
 	import { formatRouteLink, parseRouteLink } from '#lib/route-link.js';
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
+	import { PHONE } from '#lib/sheet.js';
 
-	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, plannedRoute: any }} */
-	let { m, locale, labels, index, allowUnknownAccessibility, outdoorOnly, picker, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, outdoorOnly, picker, showMap, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
@@ -54,6 +55,8 @@
 	/** @type {'yes' | 'failed' | null} */
 	let copied = $state(null);
 	let destroyed = false;
+	/** @type {HTMLElement | undefined} */
+	let answer = $state();
 	onDestroy(() => (destroyed = true));
 
 	$effect(() => {
@@ -84,6 +87,7 @@
 
 	function togglePick(side) {
 		picking = picking === side ? null : side;
+		if (picking) showMap();
 		pickError = null;
 		roughMeters = 0;
 	}
@@ -246,6 +250,10 @@
 			result = planned;
 			plannedRoute = planned.route.status === 'success' ? planned.route : null;
 			showLink(formatRouteLink({ from: linkPlace('origin'), to: linkPlace('destination'), stepFree: accessible }));
+			showMap();
+			// On a phone, upright or on its side, the answer would be below the form, out of sight.
+			await tick();
+			if (matchMedia(`${PHONE}, (max-height: 500px)`).matches) answer?.scrollIntoView({ block: 'start' });
 		} finally {
 			if (current === revision) planning = false;
 		}
@@ -311,10 +319,12 @@
 				{/each}
 			</select>
 		</label>
-		<button type="button" class="pick" disabled={locating} onclick={useMyLocation}>{locating ? m.locating : m.useMyLocation}</button>
-		<button type="button" class="pick" aria-pressed={picking === 'origin'} onclick={() => togglePick('origin')}>
-			{picking === 'origin' ? m.picking : m.pickOrigin}
-		</button>
+		<div class="picks">
+			<button type="button" class="pick" disabled={locating} onclick={useMyLocation}>{locating ? m.locating : m.useMyLocation}</button>
+			<button type="button" class="pick" aria-pressed={picking === 'origin'} onclick={() => togglePick('origin')}>
+				{picking === 'origin' ? m.picking : m.pickOrigin}
+			</button>
+		</div>
 		{#if pickError?.side === 'origin'}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
 		{#if roughMeters}<p class="muted" role="status">{m.locationRough(roughMeters)}</p>{/if}
 		{#if floorsOf(originId).length}
@@ -368,7 +378,7 @@
 
 		{#if result}
 			{#if result.route.status === 'success'}
-				<div class="summary">
+				<div class="summary" bind:this={answer}>
 					<strong>{m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
 					<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>
 				</div>
@@ -391,7 +401,7 @@
 					</details>
 				{/if}
 			{:else}
-				<div role="status">
+				<div role="status" bind:this={answer}>
 					<p>{m.noRoute}</p>
 					{#each failure as line, i (i)}<p class="muted">{line}</p>{/each}
 				</div>
@@ -503,8 +513,43 @@
 		display: grid;
 		gap: 0.2rem;
 	}
+	.picks {
+		display: contents;
+	}
 	.warnings li.warning,
 	.warnings li.error {
 		color: #8a4b00;
+	}
+	/* Phones: see sheet.js. Fingers need larger targets, and iOS zooms in on fields with text under 16px. */
+	@media (max-width: 560px), (max-width: 800px) and (orientation: portrait) {
+		.picks {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.5rem;
+		}
+		select {
+			font-size: 1rem;
+			min-height: 2.75rem;
+		}
+		.pick,
+		.link,
+		.primary,
+		label.check,
+		.warnings summary {
+			min-height: 2.75rem;
+		}
+		.warnings summary {
+			line-height: 2.75rem;
+		}
+		label.check input {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
+		.summary {
+			scroll-margin-top: 0.5rem;
+		}
+		.steps {
+			font-size: 0.95rem;
+		}
 	}
 </style>

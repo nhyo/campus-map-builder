@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { asset } from '$app/paths';
 	import { CAMPUS_MAP_LABELS_ZH_CN, CampusMap, resolveLabels, type CampusMapIndex, type GopherWayStatus } from 'umn-campus-map';
 	import site from '#lib/site.config.json';
@@ -7,6 +7,7 @@
 	import RoutePanel from '#lib/RoutePanel.svelte';
 	import { createMapPicker } from '#lib/map-picker.js';
 	import { parseRouteLink } from '#lib/route-link.js';
+	import { FULL, HALF, settle, type SheetState } from '#lib/sheet.js';
 
 	type Locale = (typeof LOCALES)[number];
 	const STORAGE_KEY = 'campus-map-locale';
@@ -37,6 +38,16 @@
 	let query = $state('');
 	let tab = $state<'buildings' | 'route'>('buildings');
 	let plannedRoute = $state.raw<any>(null);
+
+	// Phones only: the panel is a sheet over the map. On wider screens these change nothing.
+	let sheet = $state<SheetState>('half');
+	let sheetElement: HTMLElement;
+	let panelElement: HTMLElement;
+	let lastShown: string | null = null;
+	let barHeight = $state(0);
+	/** Height while the sheet is being dragged, px. */
+	let dragHeight = $state<number | null>(null);
+	let drag: { y: number; height: number; moved: boolean } | null = null;
 
 	const buildings = $derived.by(() => {
 		const all = index?.buildings ?? [];
@@ -75,6 +86,66 @@
 		networkMode = true;
 	}
 
+	/** Makes room for the map when the sheet covers it. */
+	function showMap() {
+		if (sheet === 'full') sheet = 'half';
+	}
+
+	function openTab(next: 'buildings' | 'route') {
+		tab = next;
+		if (sheet === 'closed') sheet = 'half';
+	}
+
+	// Something was selected, on the map or in the list: show both.
+	$effect(() => {
+		if ((selectedBuildingId || selectedSegmentId) && untrack(() => tab) === 'buildings') sheet = 'half';
+	});
+
+	// Another tab, building or list starts at its top, not where the last one was scrolled to.
+	$effect(() => {
+		const shown = tab === 'route' ? tab : selectedBuildingId;
+		if (shown !== lastShown) panelElement.scrollTop = 0;
+		lastShown = shown;
+	});
+
+	function sheetHeights() {
+		const screen = sheetElement.parentElement!.clientHeight;
+		return { closed: barHeight, half: screen * HALF, full: screen * FULL };
+	}
+
+	function startDrag(event: PointerEvent) {
+		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		drag = { y: event.clientY, height: sheetElement.offsetHeight, moved: false };
+	}
+
+	function moveDrag(event: PointerEvent) {
+		if (!drag) return;
+		const up = drag.y - event.clientY;
+		if (Math.abs(up) > 5) drag.moved = true;
+		const { closed, full } = sheetHeights();
+		if (drag.moved) dragHeight = Math.min(full, Math.max(closed, drag.height + up));
+	}
+
+	function endDrag() {
+		if (dragHeight !== null) sheet = settle(sheet, dragHeight, sheetHeights());
+		dragHeight = null;
+	}
+
+	/** Also fires after a drag, which has moved the sheet already. */
+	function toggleSheet() {
+		const dragged = drag?.moved;
+		drag = null;
+		if (!dragged) sheet = sheet === 'half' ? 'closed' : 'half';
+	}
+
+	function sheetKeys(event: KeyboardEvent) {
+		const step = event.key === 'ArrowUp' ? 1 : event.key === 'ArrowDown' ? -1 : 0;
+		if (!step) return;
+		event.preventDefault();
+		const order: SheetState[] = ['closed', 'half', 'full'];
+		sheet = order[order.indexOf(sheet) + step] ?? sheet;
+	}
+
 	function clearSelection() {
 		selectedBuildingId = null;
 		selectedFloor = null;
@@ -88,91 +159,108 @@
 	<title>{title}</title>
 </svelte:head>
 
-<div class="layout" style:--accent={site.theme.primary} style:--on-accent={site.theme.onPrimary}>
-	<aside>
-		<header>
-			<h1>{title}</h1>
-			<button class="lang" type="button" onclick={switchLanguage} lang={locale === 'zh-CN' ? 'en' : 'zh-CN'}>
-				{m.switchLanguage}
-			</button>
-		</header>
-		{#if site.indoorLines}<p class="network">{m.network}{m.colon}<strong>{site.networkName}</strong></p>{/if}
+<div class="layout {sheet}" class:dragging={dragHeight !== null} style:--bar="{barHeight}px" style:--accent={site.theme.primary} style:--on-accent={site.theme.onPrimary}>
+	<aside bind:this={sheetElement} style:--drag={dragHeight === null ? null : `${dragHeight}px`}>
+		<div class="bar" bind:offsetHeight={barHeight}>
+			<button
+				class="handle"
+				type="button"
+				aria-expanded={sheet !== 'closed'}
+				aria-controls="panel"
+				aria-label={sheet === 'closed' ? m.openPanel : m.closePanel}
+				onpointerdown={startDrag}
+				onpointermove={moveDrag}
+				onpointerup={endDrag}
+				onpointercancel={endDrag}
+				onclick={toggleSheet}
+				onkeydown={sheetKeys}
+			></button>
+			<header>
+				<h1>{title}</h1>
+				<button class="lang" type="button" onclick={switchLanguage} lang={locale === 'zh-CN' ? 'en' : 'zh-CN'}>
+					{m.switchLanguage}
+				</button>
+			</header>
+			{#if site.indoorLines}<p class="network">{m.network}{m.colon}<strong>{site.networkName}</strong></p>{/if}
 
-		{#if site.routing.enabled}
-			<div class="tabs" role="tablist">
-				<button type="button" role="tab" aria-selected={tab === 'buildings'} class:active={tab === 'buildings'} onclick={() => (tab = 'buildings')}>{m.tabBuildings}</button>
-				<button type="button" role="tab" aria-selected={tab === 'route'} class:active={tab === 'route'} onclick={() => (tab = 'route')}>{m.tabRoute}</button>
-			</div>
-		{/if}
-
-		{#if tab === 'route'}
-			<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} outdoorOnly={!site.indoorLines} {picker} bind:plannedRoute />
-		{:else if status === 'error'}
-			<p role="alert">{m.loadError}</p>
-		{:else if !index}
-			<p class="muted">{m.loading}</p>
-		{:else if selected}
-			<section class="details" aria-labelledby="building-name">
-				<button type="button" class="link" onclick={clearSelection}>← {m.back}</button>
-				<h2 id="building-name">{selected.name}</h2>
-				<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
-				<h3>{m.floors}</h3>
-				<div class="floors">
-					<button type="button" class:active={selectedFloor === null} onclick={() => (selectedFloor = null)}>{m.allFloors}</button>
-					{#each selected.floors as floor (floor.code)}
-						<button type="button" class:active={selectedFloor === floor.code} onclick={() => (selectedFloor = floor.code)}>
-							{floorText(floor, locale)}
-						</button>
-					{/each}
+			{#if site.routing.enabled}
+				<div class="tabs" role="tablist">
+					<button type="button" role="tab" aria-selected={tab === 'buildings'} class:active={tab === 'buildings'} onclick={() => openTab('buildings')}>{m.tabBuildings}</button>
+					<button type="button" role="tab" aria-selected={tab === 'route'} class:active={tab === 'route'} onclick={() => openTab('route')}>{m.tabRoute}</button>
 				</div>
-				{#each selected.floors.filter((f) => selectedFloor === null || f.code === selectedFloor) as floor (floor.code)}
-					<p class="floor-info">
-						<strong>{floorText(floor, locale)}</strong>
-						{#if floor.hasOutline}· {m.outline}{/if}
-						{#if floor.hallwayCount}· {m.hallways(floor.hallwayCount)}{/if}
-						{#if floor.segmentIds.length}· {m.segments(floor.segmentIds.length)}{/if}
-					</p>
-				{/each}
-			</section>
-		{:else}
-			<input type="search" placeholder={m.search} aria-label={m.search} bind:value={query} />
-			<h2 class="count">{m.buildings(buildings.length)}</h2>
-			{#if buildings.length}
-				<ul class="buildings">
-					{#each buildings as building (building.id)}
-						<li>
-							<button type="button" onclick={() => selectBuilding(building.id)}>
-								<span>{building.name}</span>
-								<small>{building.floors.length} · {building.id}</small>
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{:else}
-				<p class="muted">{m.noMatch}</p>
 			{/if}
-		{/if}
+		</div>
 
-		{#if segment && tab === 'buildings'}
-			<section class="segment" aria-label={m.segment}>
-				<h3>{m.segment}</h3>
-				<dl>
-					<dt>{m.segmentId}</dt>
-					<dd>{segment.id}</dd>
-					<dt>{m.building}</dt>
-					<dd>{segmentBuilding?.name ?? segment.buildingName}</dd>
-					<dt>{m.floor}</dt>
-					<dd>{floorText(segmentBuilding?.floors.find((f) => f.code === segment.floor) ?? { code: segment.floor, label: segment.floor }, locale)}</dd>
-					<dt>{m.length}</dt>
-					<dd>{m.meters(segment.lengthMeters)}</dd>
-				</dl>
-			</section>
-		{/if}
+		<div class="panel" id="panel" bind:this={panelElement}>
+			{#if tab === 'route'}
+				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} outdoorOnly={!site.indoorLines} {picker} {showMap} bind:plannedRoute />
+			{:else if status === 'error'}
+				<p role="alert">{m.loadError}</p>
+			{:else if !index}
+				<p class="muted">{m.loading}</p>
+			{:else if selected}
+				<section class="details" aria-labelledby="building-name">
+					<button type="button" class="link" onclick={clearSelection}>← {m.back}</button>
+					<h2 id="building-name">{selected.name}</h2>
+					<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
+					<h3>{m.floors}</h3>
+					<div class="floors">
+						<button type="button" class:active={selectedFloor === null} onclick={() => (selectedFloor = null)}>{m.allFloors}</button>
+						{#each selected.floors as floor (floor.code)}
+							<button type="button" class:active={selectedFloor === floor.code} onclick={() => (selectedFloor = floor.code)}>
+								{floorText(floor, locale)}
+							</button>
+						{/each}
+					</div>
+					{#each selected.floors.filter((f) => selectedFloor === null || f.code === selectedFloor) as floor (floor.code)}
+						<p class="floor-info">
+							<strong>{floorText(floor, locale)}</strong>
+							{#if floor.hasOutline}· {m.outline}{/if}
+							{#if floor.hallwayCount}· {m.hallways(floor.hallwayCount)}{/if}
+							{#if floor.segmentIds.length}· {m.segments(floor.segmentIds.length)}{/if}
+						</p>
+					{/each}
+				</section>
+			{:else}
+				<input type="search" placeholder={m.search} aria-label={m.search} bind:value={query} onfocus={() => (sheet = 'full')} />
+				<h2 class="count">{m.buildings(buildings.length)}</h2>
+				{#if buildings.length}
+					<ul class="buildings">
+						{#each buildings as building (building.id)}
+							<li>
+								<button type="button" onclick={() => selectBuilding(building.id)}>
+									<span>{building.name}</span>
+									<small>{building.floors.length} · {building.id}</small>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="muted">{m.noMatch}</p>
+				{/if}
+			{/if}
 
-		<footer>
-			{#if index}<p>{m.dataNote(index.buildings.length, index.segments.length)}</p>{/if}
-			<p>{m.generated}{m.colon}{new Date(site.data.generatedAt).toLocaleDateString(locale)}</p>
-		</footer>
+			{#if segment && tab === 'buildings'}
+				<section class="segment" aria-label={m.segment}>
+					<h3>{m.segment}</h3>
+					<dl>
+						<dt>{m.segmentId}</dt>
+						<dd>{segment.id}</dd>
+						<dt>{m.building}</dt>
+						<dd>{segmentBuilding?.name ?? segment.buildingName}</dd>
+						<dt>{m.floor}</dt>
+						<dd>{floorText(segmentBuilding?.floors.find((f) => f.code === segment.floor) ?? { code: segment.floor, label: segment.floor }, locale)}</dd>
+						<dt>{m.length}</dt>
+						<dd>{m.meters(segment.lengthMeters)}</dd>
+					</dl>
+				</section>
+			{/if}
+
+			<footer>
+				{#if index}<p>{m.dataNote(index.buildings.length, index.segments.length)}</p>{/if}
+				<p>{m.generated}{m.colon}{new Date(site.data.generatedAt).toLocaleDateString(locale)}</p>
+			</footer>
+		</div>
 	</aside>
 
 	<main class="map">
@@ -219,6 +307,14 @@
 		display: grid;
 		grid-template-columns: 22rem 1fr;
 		height: 100vh;
+		height: 100dvh;
+	}
+	.bar,
+	.panel {
+		display: contents;
+	}
+	.handle {
+		display: none;
 	}
 	aside {
 		overflow-y: auto;
@@ -375,21 +471,131 @@
 	}
 	.map {
 		min-height: 0;
-		height: 100vh;
+		height: 100%;
 	}
+	/* A phone on its side: still next to each other. */
 	@media (max-width: 800px) {
 		.layout {
-			grid-template-columns: 1fr;
-			grid-template-rows: auto 65vh;
-			height: auto;
+			grid-template-columns: 18rem 1fr;
 		}
 		aside {
-			border-right: 0;
-			border-bottom: 1px solid #d8dee6;
-			max-height: 45vh;
+			padding: 0.75rem;
+		}
+	}
+	/* Phones and small tablets: the map on top, the panel as a sheet below it. Shares and condition as in sheet.js. */
+	@media (max-width: 560px), (max-width: 800px) and (orientation: portrait) {
+		.layout {
+			display: block;
+			position: relative;
+			overflow: hidden;
+			background: #e9e6e2;
 		}
 		.map {
-			height: 65vh;
+			height: 52%;
+			/* Keeps the map's own layers under the sheet. */
+			isolation: isolate;
+		}
+		.closed .map {
+			height: calc(100% - var(--bar));
+		}
+		.map :global(.map-card.fill) {
+			min-height: 0;
+		}
+		aside {
+			position: absolute;
+			z-index: 1000;
+			inset: auto 0 0;
+			height: 48%;
+			box-sizing: border-box;
+			padding: 0;
+			gap: 0;
+			overflow: hidden;
+			border: 0;
+			border-radius: 0.9rem 0.9rem 0 0;
+			box-shadow: 0 -0.2rem 0.9rem rgb(0 0 0 / 18%);
+			transition: height 180ms ease-out;
+		}
+		.closed aside {
+			height: var(--bar);
+		}
+		.full aside {
+			height: 92%;
+		}
+		.dragging aside {
+			height: var(--drag);
+			transition: none;
+		}
+		.bar {
+			display: block;
+			flex: none;
+			padding: 0 1rem;
+		}
+		.handle {
+			display: grid;
+			place-items: center;
+			width: 100%;
+			height: 1.75rem;
+			padding: 0;
+			border: 0;
+			background: none;
+			touch-action: none;
+		}
+		.handle::before {
+			content: '';
+			width: 2.75rem;
+			height: 0.3rem;
+			border-radius: 999px;
+			background: #aab4bf;
+		}
+		header {
+			align-items: center;
+		}
+		h1 {
+			font-size: 1.15rem;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+		.bar .network {
+			display: none;
+		}
+		.panel {
+			display: flex;
+			flex-direction: column;
+			gap: 0.75rem;
+			flex: 1;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			padding: 0.75rem 1rem 1rem;
+		}
+		.closed:not(.dragging) .panel {
+			visibility: hidden;
+		}
+		.panel > :global(*) {
+			flex: none;
+		}
+		.lang {
+			min-height: 2.25rem;
+		}
+		.tabs button,
+		.link,
+		.floors button,
+		.buildings button {
+			min-height: 2.75rem;
+		}
+		.buildings button {
+			align-items: center;
+		}
+		input[type='search'] {
+			font-size: 1rem;
+			min-height: 2.75rem;
+			box-sizing: border-box;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		aside {
+			transition: none !important;
 		}
 	}
 </style>

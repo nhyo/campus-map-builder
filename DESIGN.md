@@ -346,6 +346,7 @@ my-campus/
 
 - SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染）。SvelteKit 3 去掉了 `$lib`，模板用 Node 的 `imports`（`package.json` 里的 `#lib`），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。
 - 页面：全屏地图（`CampusMap variant="fill"`）+ 侧栏：建筑搜索和列表、楼层选择、线段详情；有路线数据时多一个“路线”面板：起点、终点（建筑 + 楼层，或点击地图选择）、“只走无障碍路线”。
+- 手机（竖屏）：侧栏改成底部面板，三档高度（`sheet.js`），地图占其余部分，页面本身不滚动；规划后滚到结果。横屏和桌面仍是左右两栏。
 - 地图选点：`map-picker.js` 经 `CampusMap` 的 `onMapReady` 接入，不依赖库的新版本。点在建筑轮廓内取该建筑，否则取坐标点；附近没有道路或入口时提示重选。
 - 定位起点：`location.js` 只在用户点按钮后取一次位置，之后与地图选点走同一流程；浏览器只在 HTTPS 或 localhost 下允许定位。
 - 路线链接：`route-link.js` 把起终点和无障碍选项写进网址 `#` 后面的部分（不发给服务器），规划后更新，打开链接时自动填表并规划。来自定位的一端不写进链接。

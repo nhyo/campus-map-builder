@@ -27,7 +27,7 @@
 需要 Node.js 24 或更高版本（`node --version`）。版本不够时请用户升级。
 
 ```text
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.10.0/campus-map-builder-0.10.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.10.1/campus-map-builder-0.10.1.tgz
 campus-map-builder --help
 ```
 

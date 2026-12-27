@@ -39,7 +39,7 @@ Node.js 24 or newer is required.
 Install the command:
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.8.0/campus-map-builder-0.8.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.9.0/campus-map-builder-0.9.0.tgz
 ```
 
 Put the GeoJSON files (building outlines, paths and so on) in one folder, and one command makes the site:

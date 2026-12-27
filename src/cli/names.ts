@@ -4,7 +4,7 @@ import { deepMerge, loadConfigStructure, readPreset } from '../config/load.ts';
 import { formatLike, configPath } from '../inspect/update.ts';
 import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
 import { completeNames, type NameRow, type NamedFeature } from '../names/classify.ts';
-import { compareLists, readNameLists, type ListComparison, type NameList } from '../names/lists.ts';
+import { compareLists, locateList, readNameLists, type ListComparison, type NameList } from '../names/lists.ts';
 import { connectNames } from '../names/config.ts';
 import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
@@ -67,10 +67,21 @@ export async function runNames(options: CommonOptions, extra: { write: boolean }
 
 	const listsFile = join(sources, 'name-lists.json');
 	const check = join(sources, 'names-check.json');
-	let lists: NameList[] = [];
+	const lists: NameList[] = [];
 	try {
-		lists = readNameLists(await readJsonFile(listsFile));
+		for (const [i, spec] of readNameLists(await readJsonFile(listsFile)).entries()) {
+			if (spec.names) lists.push({ url: spec.url, date: spec.date, names: spec.names });
+			else {
+				const { list } = await features(resolve(sources, spec.file!));
+				try {
+					lists.push(locateList(spec, list, buildings));
+				} catch (error) {
+					throw new Error(`entry ${i + 1}: ${(error as Error).message}`);
+				}
+			}
+		}
 	} catch (error) {
+		if (error instanceof UsageError) throw error;
 		if (!(error instanceof JsonFileError && error.kind === 'missing')) {
 			const reason = readFailure(error);
 			throw new UsageError(both(`${listsFile}：${reason['zh-CN']}`, `${listsFile}: ${reason.en}`));
@@ -78,8 +89,8 @@ export async function runNames(options: CommonOptions, extra: { write: boolean }
 	}
 
 	const result = completeNames(buildings, places ?? [], previous, L, date);
-	const confirmedNames = result.rows.filter((row) => row.status === 'confirmed' && row.name && !result.unproven.some((u) => u.osmId === row.osmId)).map((row) => row.name!);
-	const compared: ListComparison | null = lists.length ? compareLists(lists, result.existing, [...confirmedNames, ...(places ?? []).map((p) => String(p.properties?.name ?? ''))]) : null;
+	const compared: ListComparison | null = lists.length ? compareLists(lists, result.named, (places ?? []).map((p) => String(p.properties?.name ?? '')), buildings, result.pending.map((row) => row.osmId)) : null;
+	const unchecked = result.named.filter((b) => !b.proven).length;
 	const { counts, pending } = result;
 	const warnings = [...result.warnings];
 	if (!places) {
@@ -136,8 +147,21 @@ export async function runNames(options: CommonOptions, extra: { write: boolean }
 		const big = compared.unlisted.filter((row) => row.m2 >= LARGE_M2);
 		print(t(L, `\n与 ${lists.length} 份名单比对：名单上 ${compared.listed} 个名称，地图上找到 ${compared.found} 个，缺 ${compared.missing.length} 个。`, `\nCompared with ${lists.length} list(s): ${compared.listed} names, ${compared.found} found on the map, ${compared.missing.length} missing.`));
 		if (compared.missing.length) print(`  ${compared.missing.slice(0, 10).map((m) => m.name).join(t(L, '、', ', '))}${compared.missing.length > 10 ? ' …' : ''}`);
-		print(t(L, `OSM 自带的名称：${compared.agreed} 栋与名单一致，${compared.unlisted.length} 栋名单上没有或有重名（${LARGE_M2} 平方米以上 ${big.length} 栋）。`, `Names from OpenStreetMap: ${compared.agreed} buildings agree with a list, ${compared.unlisted.length} are on none or share a name (${big.length} of ${LARGE_M2} m² or larger).`));
-	} else if (result.existing.length) print(t(L, `\n${result.existing.length} 栋的名称只来自 OSM，没有核对。把学校的楼名单写进 ${relative(process.cwd(), listsFile) || listsFile}，再运行一次就能比对。`, `\n${result.existing.length} buildings have their name from OpenStreetMap only, unchecked. Put the school's list of buildings in ${relative(process.cwd(), listsFile) || listsFile} and run this again to compare.`));
+		print(t(L, `有名称的建筑：${compared.agreed} 栋与名单一致；${compared.unlisted.length} 栋只有 OSM 的名称，名单上没有、有重名或位置不符（${LARGE_M2} 平方米以上 ${big.length} 栋）。`, `Buildings with a name: ${compared.agreed} agree with a list; ${compared.unlisted.length} have only the OpenStreetMap name, which is on no list, shared, or elsewhere (${big.length} of ${LARGE_M2} m² or larger).`));
+		for (const at of compared.positions) {
+			const { shift } = at;
+			print(t(L, `按位置比对 ${at.url}`, `By position, ${at.url}`));
+			if (shift.pairs < 3) print(t(L, '  同名建筑不足 3 栋，没有校正整体偏移', '  Fewer than 3 buildings with the same name, so no shift was corrected'));
+			else print(t(L, `  名单整体偏东 ${shift.east} 米、偏北 ${shift.north} 米（按 ${shift.pairs} 栋同名建筑），已校正`, `  The list is ${shift.east} m east and ${shift.north} m north (from ${shift.pairs} buildings with the same name); corrected`));
+			if (Math.hypot(shift.east, shift.north) > 200) print(t(L, '  ! 偏移太大，检查这份名单的 crs', '  ! That is a lot: check the crs of this list'));
+			print(t(L, `  名称和位置都一致 ${at.agreed} 栋，名称不同 ${at.differs.length} 栋，无名建筑的候选 ${at.suggested.length} 栋，同名但位置不符 ${at.moved.length} 栋，地图上可能漏画 ${at.notDrawn.length} 处`, `  ${at.agreed} agree in name and position, ${at.differs.length} have another name, ${at.suggested.length} candidates for unnamed buildings, ${at.moved.length} with the same name elsewhere, ${at.notDrawn.length} perhaps not drawn`));
+			for (const row of at.differs.filter((d) => !d.proven).slice(0, 10)) print(`    ≠ ${row.osmId}  ${row.name} → ${row.source.name}`);
+			for (const row of at.suggested.slice(0, 10)) print(`    ? ${row.osmId}  ${row.m2} m² → ${row.source.name}`);
+			for (const row of at.moved.slice(0, 5)) print(`    ↔ ${row.osmId}  ${row.name}  ${row.meters} m`);
+			if (at.notDrawn.length) print(`    + ${at.notDrawn.slice(0, 10).map((n) => n.name).join(t(L, '、', ', '))}`);
+		}
+		if (compared.positions.length) print(t(L, `完整结果见 names-check.json（要加 --write）。位置比对只是线索，名称仍要按来源规则确认。`, `All of it is in names-check.json (with --write). Positions are clues only: a name still needs its sources.`));
+	} else if (unchecked) print(t(L, `\n${unchecked} 栋的名称只来自 OSM，没有核对。把学校的楼名单写进 ${relative(process.cwd(), listsFile) || listsFile}，再运行一次就能比对。`, `\n${unchecked} buildings have their name from OpenStreetMap only, unchecked. Put the school's list of buildings in ${relative(process.cwd(), listsFile) || listsFile} and run this again to compare.`));
 	const rel = (p: string) => relative(process.cwd(), p) || p;
 	if (pending.length) {
 		print(t(L, `\n待核对 ${pending.length} 栋，其中 ${LARGE_M2} 平方米以上 ${large.length} 栋：`, `\n${pending.length} to confirm, ${large.length} of them ${LARGE_M2} m² or larger:`));

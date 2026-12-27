@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { placesFromOverpass, placesQuery } from '../../src/fetch/osm-places.ts';
 import { completeNames, type NameRow, type NamedFeature } from '../../src/names/classify.ts';
 import { connectNames } from '../../src/names/config.ts';
-import { compareLists, readNameLists } from '../../src/names/lists.ts';
+import { compareLists, locateList, readNameLists, type NameList } from '../../src/names/lists.ts';
+import { wgs84ToGcj02 } from '../../src/geo/china.ts';
 import { nameKey, reviewName, siteOf } from '../../src/names/sources.ts';
 
 const DAY = '2026-01-02';
@@ -197,14 +198,81 @@ describe('what OpenStreetMap says', () => {
 describe('lists of buildings', () => {
 	it('finds missing buildings and names that nobody else gives', () => {
 		const lists = readNameLists([{ url: 'https://example.edu/list', date: DAY, names: ['Main Hall', 'No. 1', 'Observatory', 'Garden'] }]);
-		const result = compareLists(lists, run().existing, ['Garden']);
+		const result = compareLists(lists as NameList[], run().named, ['Garden']);
 		assert.deepEqual([result.listed, result.found, result.agreed], [4, 3, 1]);
 		assert.deepEqual(result.missing.map((m) => m.name), ['Observatory']);
 		assert.deepEqual(result.unlisted.map((u) => [u.osmId, u.shared]).sort(), [['way/10', 2], ['way/11', 2], ['way/8', undefined]]);
 	});
+	it('counts a confirmed building under the name its sources use', () => {
+		const sources = twoSources('Podium');
+		sources[0] = { ...sources[0]!, name: 'West Campus Podium', same: 'with the campus' } as never;
+		const { named } = run([{ osmId: 'way/7', status: 'confirmed', name: 'Podium', evidence: 'x', sources }]);
+		const result = compareLists([{ url: 'https://example.edu', date: DAY, names: ['West Campus Podium'] }], named, []);
+		assert.deepEqual([result.missing, result.agreed], [[], 1]);
+		assert.ok(!result.unlisted.some((u) => u.osmId === 'way/7'));
+	});
 	it('rejects a list without a date, and one from the map itself', () => {
 		assert.throws(() => readNameLists([{ url: 'https://example.edu', names: [] }]), /entry 1/);
 		assert.throws(() => readNameLists([{ url: 'https://www.openstreetmap.org', date: DAY, names: [] }]), /OpenStreetMap/);
+		for (const bad of [{}, { names: [], file: 'x' }, { file: 'x', crs: 'EPSG:3857' }]) assert.throws(() => readNameLists([{ url: 'https://example.edu', date: DAY, ...bad }]), /entry 1/);
+	});
+});
+
+describe('lists with positions', () => {
+	const onMap = [
+		box('way/60', 0, 0, 4, 4, { name: 'Alpha' }),
+		box('way/61', 20, 0, 4, 4, { name: 'Beta' }),
+		box('way/62', 40, 0, 4, 4, { name: 'Gamma' }),
+		box('way/63', 60, 0, 4, 4, { name: 'E3' }),
+		box('way/64', 80, 0, 4, 4, { building: 'yes' }),
+		box('way/65', 100, 0, 4, 4, { name: 'Delta' }),
+		box('way/66', 120, 0, 4, 4, { name: 'Wing B' })
+	];
+	// Everything is 3 units (about 30 m) too far east on this list.
+	const listed = [
+		box('', 3, 0, 4, 4, { name: 'Alpha' }),
+		box('', 23, 0, 4, 4, { name: 'Beta' }),
+		box('', 43, 0, 4, 4, { name: 'Gamma' }),
+		box('', 63, 0, 4, 4, { name: 'East House 3' }),
+		box('', 83, 0, 4, 4, { name: 'Library' }),
+		box('', 103, 20, 4, 4, { name: 'Delta' }),
+		box('', 121, 0, 8, 4, { name: 'Wings' }),
+		spot('', 125, 2, { name: 'Wing B' }),
+		box('', 63, 20, 4, 4, { name: 'Observatory' }),
+		box('', 9000, 0, 4, 4, { name: 'Other Campus Hall' })
+	];
+	const spec = { url: 'https://example.edu/map', date: DAY, file: 'x.geojson' };
+	const compare = (features: NamedFeature[], more = {}) => {
+		const { named, pending } = completeNames(onMap, [], [], 'en', DAY);
+		return compareLists([locateList({ ...spec, ...more }, features, onMap)], named, [], onMap, pending.map((p) => p.osmId));
+	};
+	const { positions, unlisted } = compare(listed);
+	const at = positions[0]!;
+
+	it('corrects the common shift and leaves out another campus', () => {
+		assert.deepEqual([at.shift.pairs, at.outside], [5, 1]);
+		assert.ok(Math.abs(at.shift.east - 29) <= 1 && at.shift.north === 0, JSON.stringify(at.shift));
+	});
+	it('finds a name for an unnamed building and another name for a named one', () => {
+		assert.deepEqual(at.suggested.map((s) => [s.osmId, s.source]), [['way/64', { url: spec.url, name: 'Library', date: DAY }]]);
+		assert.deepEqual(at.differs.map((d) => [d.osmId, d.source.name]), [['way/63', 'East House 3']]);
+	});
+	it('does not accept the right name in the wrong place', () => {
+		assert.deepEqual(at.moved.map((m) => m.osmId), ['way/65']);
+		assert.ok(unlisted.some((u) => u.osmId === 'way/65'));
+		assert.deepEqual(at.notDrawn.map((n) => n.name).sort(), ['Delta', 'Observatory']);
+	});
+	it('prefers the entry of a wing to that of the whole complex', () => {
+		assert.equal(at.agreed, 4);
+	});
+	it('reads GCJ-02 lists', () => {
+		const shifted = listed.slice(0, 3).map((f) => ({ ...f, geometry: { type: 'Polygon', coordinates: [(f.geometry!.coordinates as [number, number][][])[0]!.map((p) => wgs84ToGcj02(p))] } }));
+		assert.equal(compare(shifted, { crs: 'GCJ-02' }).positions[0]!.agreed, 3);
+		assert.ok(Math.abs(compare(shifted, { crs: 'GCJ-02' }).positions[0]!.shift.east - 29) <= 1);
+	});
+	it('explains a file it cannot use', () => {
+		assert.throws(() => compare(listed, { field: 'title' }), /field "title"/);
+		assert.throws(() => compare([{ geometry: { type: 'LineString', coordinates: [[120, 30], [120, 31]] }, properties: { name: 'x' } }]), /LineString/);
 	});
 });
 
@@ -290,6 +358,10 @@ describe('names command', () => {
 		assert.match(stdout, /1 found on the map, 1 missing/);
 		const check = JSON.parse(await readFile(join(dir, 'sources/names-check.json'), 'utf8'));
 		assert.deepEqual(check.lists.missing.map((m: any) => m.name), ['Observatory']);
+		await writeFile(join(dir, 'sources/school.geojson'), JSON.stringify({ type: 'FeatureCollection', features: [box('', 60, 0, 20, 20, { title: 'Podium Building' })] }));
+		await writeFile(join(dir, 'sources/name-lists.json'), JSON.stringify([{ url: 'https://example.edu/map', date: DAY, file: 'school.geojson', field: 'title' }]));
+		const located = await cli('names', '--lang', 'en');
+		assert.match(located.stdout, /By position, https:\/\/example.edu\/map/);
 		await writeFile(join(dir, 'sources/name-lists.json'), '[{}]');
 		assert.equal((await cli('names')).code, 2);
 	});

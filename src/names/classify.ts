@@ -66,8 +66,8 @@ export interface NamesResult {
 	sameName: { name: string; count: number }[];
 	/** Entered names that stay out of the map, with the reasons. */
 	unproven: UnprovenRow[];
-	/** Buildings whose name comes from the data alone. */
-	existing: MapName[];
+	/** Buildings with a name of their own, in the data or confirmed. */
+	named: MapName[];
 	warnings: Bilingual[];
 }
 
@@ -92,7 +92,7 @@ const AREA_TAGS = ['leisure', 'landuse', 'place', 'amenity', 'tourism', 'histori
 const INSIDE = 0.8;
 const GRID = 25;
 
-interface Shape {
+export interface Shape {
 	id: string;
 	name: string;
 	tags: Record<string, unknown>;
@@ -103,7 +103,7 @@ interface Shape {
 }
 
 /** A grid of points inside the outline: enough to compare areas and overlaps. */
-function shapeOf(feature: NamedFeature): Shape {
+export function shapeOf(feature: NamedFeature): Shape {
 	const points = ringsOf(feature.geometry).flatMap((polygon) => polygon[0]!);
 	const xs = points.map((p) => p[0]);
 	const ys = points.map((p) => p[1]);
@@ -121,7 +121,7 @@ function shapeOf(feature: NamedFeature): Shape {
 }
 
 /** Share of `a` that lies in `b`. */
-function share(a: Shape, b: Shape): number {
+export function share(a: Shape, b: Shape): number {
 	if (!a.grid.length || a.box[0] > b.box[2] || a.box[2] < b.box[0] || a.box[1] > b.box[3] || a.box[3] < b.box[1]) return 0;
 	return a.grid.filter((p) => insidePolygon(p, b.geometry)).length / a.grid.length;
 }
@@ -312,8 +312,12 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 		const b = shapes.find((shape) => shape.id === id);
 		return { osmId: id, name: String(kept.get(id)!.name), shown: (b && nameOf(b)) || null, problems: review.problems.map((p) => p[lang]), conflicts: review.conflicts };
 	});
-	const existing: MapName[] = shapes
-		.filter((b) => namesIn(b.tags, lang).length && !(reviews.has(b.id) && proven(b.id)))
-		.map((b) => ({ osmId: b.id, name: nameOf(b) || namesIn(b.tags, lang)[0]!.name, names: namesIn(b.tags, lang).map(({ name }) => name), m2: b.m2 }));
-	return { rows, pending, counts, sameName, unproven, existing, warnings };
+	const withName: MapName[] = shapes.flatMap((b) => {
+		const confirmed = reviews.get(b.id)?.ok === true;
+		const own = namesIn(b.tags, lang).map(({ name }) => name);
+		// The sources of a confirmed name may word it differently, for example with the campus.
+		const names = confirmed ? [nameOf(b), ...(kept.get(b.id)!.sources ?? []).map((s) => String(s.name ?? '')), ...own] : own;
+		return names.length ? [{ osmId: b.id, name: nameOf(b) || names[0]!, names: [...new Set(names)], m2: b.m2, proven: confirmed }] : [];
+	});
+	return { rows, pending, counts, sameName, unproven, named: withName, warnings };
 }

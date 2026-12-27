@@ -384,7 +384,22 @@ Names that OSM already has can be outdated or wrong as well. Put the school's pu
 ]
 ```
 
-It lists the names that the map does not have (not drawn, without a name, or written differently) and the OSM names that no list has. The comparison gives clues only and does not change the map.
+It lists the names that the map does not have (not drawn, without a name, or written differently) and the OSM names that no list has.
+
+If the list has coordinates, give a `file` instead of `names`, and buildings are paired by position:
+
+```text
+[
+  { "url": "https://map.example.edu/", "date": "2026-01-02", "file": "official/buildings.geojson", "field": "name", "crs": "GCJ-02" }
+]
+```
+
+- `file`: GeoJSON with points or polygons, relative to `sources/`. `field` is the property with the name, `name` by default. Set `crs` only for `GCJ-02` or `BD-09` coordinates.
+- The common shift of the list is worked out from buildings with the same name in both (at least 3) and corrected. Features more than 300 m from the buildings are taken for another campus and left out.
+- The result is in `lists.positions` of `names-check.json`: `differs` has buildings with another name in the same place, `suggested` has candidates for unnamed buildings, `moved` has the same name in another place, and `notDrawn` has outlines on the list without a building on the map.
+- Every candidate comes with a source ready for `sources`. `alsoOn` names the buildings that already have this name, so it may be another part of the same one. Small buildings inside an outline (a gatehouse, a plant room) also get the name of the large one; judge these yourself.
+
+The comparison gives clues only: it does not change the map or write `confirmed` rows.
 
 Running `names --write` again keeps `confirmed` and `checked` rows and works out the others afresh. Labels are in the language of `--lang`.
 

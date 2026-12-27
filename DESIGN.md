@@ -381,7 +381,7 @@ campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
     提示词里的 map-fields 就是这个命令，不另设别名
 campus-map-builder names [--write] [--config path]
     整理没有名称的 OSM 建筑；confirmed 的名称要有两个独立来源且互不矛盾（build 也检查），
-    并可与 sources/name-lists.json 里的楼名单比对
+    并可与 sources/name-lists.json 里的楼名单比对；名单带坐标时校正整体偏移后按位置配对，只给线索
 campus-map-builder build [--config path] [--display-only] [--var K=V]
     显示数据 + 路线数据 + 报告；自动执行 validate
 campus-map-builder validate [--config path | --data dir]

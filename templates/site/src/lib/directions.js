@@ -106,6 +106,36 @@ function straighterWay(graph, a, b, before, angle) {
 }
 
 /**
+ * What to say of an indoor leg that is a point rather than a way, instead of "walk 0 m":
+ * two buildings that touch meet there, or nothing at all happens. Null when the leg has a length.
+ * @param {any} leg
+ * @returns {{ kind: 'enter', fromId: string, buildingId: string, floor?: string } | { kind: 'nothing' } | null}
+ */
+export function pointLeg(leg) {
+	const kind = leg.directions?.length === 1 ? leg.directions[0].kind : undefined;
+	if ((kind !== 'follow-network' && kind !== 'walk-indoors') || Math.round(leg.distanceMeters) > 0) return null;
+	const [from, to] = [leg.from.buildingId, leg.to.buildingId];
+	return from && to && from !== to ? { kind: 'enter', fromId: from, buildingId: to, floor: leg.to.floor } : { kind: 'nothing' };
+}
+
+/**
+ * How to sum up a route without a distance worth saying, or null when it has one. Without a
+ * floor a building is all of its floors, so the way between two that touch has no length.
+ * `floors`: only up or down; `joined`: from one building into the next; `same-building` and
+ * `same-place`: already there.
+ * @param {any} route
+ * @returns {'floors' | 'joined' | 'same-building' | 'same-place' | null}
+ */
+export function shortRoute(route) {
+	if (Math.round(route.distanceMeters) > 0) return null;
+	const { origin, destination } = route;
+	// A new name for the same level is not a way up or down.
+	if (route.legs.some((leg) => leg.directions?.some((d) => d.kind.startsWith('take-') || d.kind.startsWith('change-floor')))) return 'floors';
+	if (origin.kind !== 'building' || destination.kind !== 'building') return 'same-place';
+	return origin.buildingId === destination.buildingId ? 'same-building' : 'joined';
+}
+
+/**
  * The steps of one outdoor leg, or null when it cannot be split (from an external
  * provider, or no length).
  * @param {any} graph from loadRouteGraph

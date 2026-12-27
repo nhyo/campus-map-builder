@@ -31,7 +31,7 @@
 	import { placesOf } from '#lib/places.js';
 	import PlaceSearch from '#lib/PlaceSearch.svelte';
 	import { formatRouteLink, parseRouteLink } from '#lib/route-link.js';
-	import { outdoorSteps } from '#lib/directions.js';
+	import { outdoorSteps, pointLeg, shortRoute } from '#lib/directions.js';
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 	import { PHONE } from '#lib/sheet.js';
@@ -337,6 +337,15 @@
 		if (follow.active && follow.wanted && graph && !loading) untrack(planFromHere);
 	});
 
+	const nameOf = (id) => namedGraph?.buildings.find((b) => b.id === id)?.name ?? id;
+	const floorName = (id, code) => {
+		const floor = floorsOf(id).find((f) => f.code === code);
+		return floor && floorText(floor, locale);
+	};
+	/** Set when the route has no distance worth saying. */
+	const short = $derived(result?.route.status === 'success' ? shortRoute(result.route) : null);
+	/** Such a route says more once the floors are chosen. */
+	const floorsOpen = $derived((!originFloor && floorsOf(originId).length > 0) || (!destinationFloor && floorsOf(destinationId).length > 0));
 	const minutes = (seconds) => Math.max(1, Math.round(seconds / 60));
 	const track = $derived(result?.route.status === 'success' ? trackOf(result.route.legs) : null);
 	// Steps, failure reasons and warnings in the page language, from the route's data.
@@ -347,6 +356,8 @@
 					// Going into a building has a step of its own.
 					const outdoor = detailed && outdoorSteps(namedGraph, leg, result.names, { first: i === 0, arrive: legs[i + 1]?.mode !== 'entrance' });
 					let from = track.legs[i].start;
+					const point = pointLeg(leg);
+					if (point) return point.kind === 'enter' ? [{ text: m.enterNext(nameOf(point.fromId), nameOf(point.buildingId), floorName(point.buildingId, point.floor)), from }] : [];
 					if (!outdoor) return (leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions).map((text) => ({ text, from }));
 					return outdoor.map((step) => {
 						const placed = { text: m.outdoorStep(step), from };
@@ -432,18 +443,21 @@
 		{#if result}
 			{#if result.route.status === 'success'}
 				<div class="summary" bind:this={answer}>
-					<strong>{m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
-					<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>
+					<strong>{short ? m.shortRoute[short](minutes(result.route.estimatedSeconds)) : m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
+					{#if !short?.startsWith('same-')}<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>{/if}
+					{#if (short === 'joined' || short === 'same-building') && floorsOpen}<p class="muted">{m.chooseFloors}</p>{/if}
 				</div>
 				{#if !follow.active && track.total >= 1}<button type="button" class="primary go" onclick={startWalking}>{m.startFollowing}</button>{/if}
 				<button type="button" class="pick" onclick={copyLink}>{copied === 'yes' ? m.linkCopied : m.copyLink}</button>
 				{#if copied === 'failed'}<p class="muted" role="status">{m.copyFailed}</p>{/if}
 				{#if located.origin || located.destination}<p class="muted">{m.linkWithoutLocation}</p>{/if}
-				<ol class="steps">
-					{#each steps as step, i (i)}
-						<li class={{ now: isNow(i), done: !!walked && i < walked.first }} aria-current={isNow(i) ? 'step' : undefined}>{step.text}</li>
-					{/each}
-				</ol>
+				{#if steps.length}
+					<ol class="steps">
+						{#each steps as step, i (i)}
+							<li class={{ now: isNow(i), done: !!walked && i < walked.first }} aria-current={isNow(i) ? 'step' : undefined}>{step.text}</li>
+						{/each}
+					</ol>
+				{/if}
 				{#if warnings.length}
 					<details class="warnings">
 						<summary>{m.warningsTitle(warnings.length)}</summary>

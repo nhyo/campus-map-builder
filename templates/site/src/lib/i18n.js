@@ -144,6 +144,9 @@ export const messages = {
 		planning: '正在规划……',
 		clearRoute: '清除路线',
 		routeSummary: (meters, minutes) => `约 ${meters} 米，步行约 ${minutes} 分钟`,
+		shortRoute: { floors: (minutes) => `约 ${minutes} 分钟`, joined: () => '两栋楼直接相连', 'same-building': () => '起点和终点在同一栋楼里', 'same-place': () => '起点和终点在同一处' },
+		enterNext: (from, to, floor) => `从${from}直接进入${to}${floor ? `（${floor}）` : ''}。`,
+		chooseFloors: '没选楼层时，按离得最近的位置计算。选好起点和终点的楼层，可以看到楼里怎么走。',
 		strategy: {
 			'gopher-way-only': '全程走室内通道',
 			'gopher-way-with-outdoor-connector': '室内通道，中间有一段室外步行',
@@ -254,6 +257,9 @@ export const messages = {
 		planning: 'Planning…',
 		clearRoute: 'Clear route',
 		routeSummary: (meters, minutes) => `About ${meters} m, about ${minutes} min on foot`,
+		shortRoute: { floors: (minutes) => `About ${minutes} min`, joined: () => 'The two buildings are joined', 'same-building': () => 'Both are in the same building', 'same-place': () => 'Both are at the same place' },
+		enterNext: (from, to, floor) => `Go straight from ${from} into ${to}${floor ? ` (${floor})` : ''}.`,
+		chooseFloors: 'Without a floor, the closest points are used. Choose both floors to see the way inside.',
 		strategy: {
 			'gopher-way-only': 'Indoors all the way',
 			'gopher-way-with-outdoor-connector': 'Indoors, with a short walk outside',

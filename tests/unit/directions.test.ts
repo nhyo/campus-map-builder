@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 // @ts-expect-error The site template is plain JavaScript, outside this project's type check.
-import { outdoorSteps, turnOf } from '../../templates/site/src/lib/directions.js';
+import { outdoorSteps, pointLeg, shortRoute, turnOf } from '../../templates/site/src/lib/directions.js';
 // @ts-expect-error The site template is plain JavaScript, outside this project's type check.
 import { messages } from '../../templates/site/src/lib/i18n.js';
 
@@ -80,5 +80,36 @@ describe('outdoor directions', () => {
 	});
 	it('puts angles in words', () => {
 		assert.deepEqual([0, -30, 90, -90, 140, 175].map(turnOf), ['straight', 'slight-left', 'right', 'left', 'sharp-right', 'back']);
+	});
+});
+
+describe('routes without a length', () => {
+	const leg = (kind: string, from: string, to: string, distanceMeters = 0) => ({
+		distanceMeters,
+		from: { buildingId: from, floor: '2' },
+		to: { buildingId: to, floor: '2' },
+		directions: [{ kind }]
+	});
+	const route = (legs: unknown[], from: string, to: string, distanceMeters = 0, kind = 'building') => ({
+		distanceMeters,
+		legs,
+		origin: { kind, buildingId: from },
+		destination: { kind: 'building', buildingId: to }
+	});
+	it('goes into the next building instead of walking 0 m', () => {
+		assert.deepEqual(pointLeg(leg('follow-network', 'a', 'b', 0.3)), { kind: 'enter', fromId: 'a', buildingId: 'b', floor: '2' });
+		assert.deepEqual(pointLeg(leg('walk-indoors', 'a', 'a')), { kind: 'nothing' });
+		assert.equal(pointLeg(leg('follow-network', 'a', 'b', 0.6)), null);
+		assert.equal(pointLeg(leg('take-elevator', 'a', 'a')), null);
+		assert.equal(messages['zh-CN'].enterNext('甲楼', '乙楼', '2 层'), '从甲楼直接进入乙楼（2 层）。');
+		assert.equal(messages.en.enterNext('A', 'B'), 'Go straight from A into B.');
+	});
+	it('sums them up without a distance', () => {
+		assert.equal(shortRoute(route([leg('follow-network', 'a', 'b')], 'a', 'b')), 'joined');
+		assert.equal(shortRoute(route([leg('floor-name-change', 'a', 'b')], 'a', 'b')), 'joined');
+		assert.equal(shortRoute(route([], 'a', 'a')), 'same-building');
+		assert.equal(shortRoute(route([], 'a', 'a', 0, 'point')), 'same-place');
+		for (const kind of ['take-elevator', 'take-stairs', 'change-floor-in-building', 'change-floor-unverified']) assert.equal(shortRoute(route([leg(kind, 'a', 'a')], 'a', 'a')), 'floors');
+		assert.equal(shortRoute(route([leg('follow-network', 'a', 'b', 12)], 'a', 'b', 12)), null);
 	});
 });

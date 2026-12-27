@@ -51,8 +51,8 @@ export interface SiteConfig {
 	maxZoom: number;
 	controls: { legend: boolean; zoom: boolean; modeToggle: boolean; modeBadge: boolean };
 	startInNetworkMode: boolean;
-	/** Route panel: on when the data set has routing data. */
-	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
+	/** Route panel: on when the data set has routing data. `wayNames`: with street names (way-names.json). */
+	routing: { enabled: boolean; allowUnknownAccessibility: boolean; wayNames: boolean };
 	/** The data set has indoor lines; without them the site does not speak of an indoor network. */
 	indoorLines: boolean;
 	data: { generatedAt: string; libraryVersion: string; builderVersion: string };
@@ -67,7 +67,7 @@ export interface SiteInput {
 	generatedAt: string;
 	libraryVersion: string;
 	builderVersion: string;
-	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
+	routing: { enabled: boolean; allowUnknownAccessibility: boolean; wayNames: boolean };
 	/** Features per display layer (from build.json). */
 	features: Record<LayerName, number>;
 }

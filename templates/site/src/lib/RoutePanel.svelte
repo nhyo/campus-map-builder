@@ -29,12 +29,13 @@
 	import { currentLocation } from '#lib/location.js';
 	import { buildingsAt } from '#lib/map-picker.js';
 	import { formatRouteLink, parseRouteLink } from '#lib/route-link.js';
+	import { outdoorSteps } from '#lib/directions.js';
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 	import { PHONE } from '#lib/sheet.js';
 
-	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, plannedRoute: any }} */
-	let { m, locale, labels, index, allowUnknownAccessibility, outdoorOnly, picker, showMap, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, wayNames: boolean, detailed: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, showMap: () => void, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, wayNames, detailed, outdoorOnly, picker, showMap, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
@@ -60,7 +61,7 @@
 	onDestroy(() => (destroyed = true));
 
 	$effect(() => {
-		loadGraph((path) => asset(path))
+		loadGraph((path) => asset(path), wayNames)
 			.then((g) => (graph = g))
 			.catch((error) => (loadError = String(error?.message ?? error)))
 			.finally(() => {
@@ -289,7 +290,11 @@
 	// Steps, failure reasons and warnings in the page language, from the route's data.
 	const steps = $derived(
 		result?.route.status === 'success'
-			? result.route.legs.flatMap((leg) => leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions)
+			? result.route.legs.flatMap((leg, i, legs) => {
+					// Going into a building has a step of its own.
+					const outdoor = detailed && outdoorSteps(graph, leg, result.names, { first: i === 0, arrive: legs[i + 1]?.mode !== 'entrance' });
+					return outdoor ? outdoor.map(m.outdoorStep) : (leg.directions?.map((d) => directionText(labels, d)) ?? leg.instructions);
+				})
 			: []
 	);
 	const failure = $derived(result && result.route.status !== 'success' ? failedRouteLines(labels, result.route) : []);

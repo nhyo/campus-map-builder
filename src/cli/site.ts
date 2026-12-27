@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
 import { LAYERS, type LayerName } from '../config/types.ts';
 import { folderSize, generateSite, libraryDataInSite, siteConfig } from '../site/generate.ts';
+import { WAY_NAMES_FILE } from '../routing/build.ts';
 import { PROJECT_RULES } from '../routing/settings.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
 import { both } from '../text.ts';
@@ -37,7 +38,7 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	const hasRouting = info.routing && existsSync(join(routingDir, 'manifest.json'));
 	const rules: string[] = hasRouting ? (JSON.parse(await readFile(join(routingDir, 'manifest.json'), 'utf8')).projectRules ?? []) : [];
 	const config = siteConfig({
-		routing: { enabled: hasRouting, allowUnknownAccessibility: rules.includes(PROJECT_RULES.unknownAccessibilityAllowed) },
+		routing: { enabled: hasRouting, allowUnknownAccessibility: rules.includes(PROJECT_RULES.unknownAccessibilityAllowed), wayNames: Boolean(hasRouting) && existsSync(join(routingDir, WAY_NAMES_FILE)) },
 		features: Object.fromEntries(LAYERS.map((layer) => [layer, info.display[layer]?.features ?? 0])) as Record<LayerName, number>,
 		settings: loaded.config.site ?? {},
 		networkName: info.network.name,

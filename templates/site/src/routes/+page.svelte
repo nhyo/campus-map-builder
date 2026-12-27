@@ -22,6 +22,9 @@
 			: { ...site.labels.en }
 	);
 
+	// A site with its own text for outdoor walks keeps it, one line per walk.
+	const ownOutdoorText = $derived(!!(site.labels[locale] as any)?.directions?.['walk-outdoors']);
+
 	const sources = {
 		buildings: asset('/data/display/buildings.geojson'),
 		hallways: asset('/data/display/hallways.geojson'),
@@ -193,7 +196,7 @@
 
 		<div class="panel" id="panel" bind:this={panelElement}>
 			{#if tab === 'route'}
-				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} outdoorOnly={!site.indoorLines} {picker} {showMap} bind:plannedRoute />
+				<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} wayNames={site.routing.wayNames} detailed={!ownOutdoorText} outdoorOnly={!site.indoorLines} {picker} {showMap} bind:plannedRoute />
 			{:else if status === 'error'}
 				<p role="alert">{m.loadError}</p>
 			{:else if !index}

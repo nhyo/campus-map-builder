@@ -19,6 +19,8 @@ import { footprintsFromDisplay } from '../../src/routing/sources.ts';
 import { loadRouteGraph } from 'umn-campus-map/routing/core';
 // @ts-expect-error The site template is plain JavaScript.
 import { planRoute } from '../../templates/site/src/lib/route.js';
+// @ts-expect-error The site template is plain JavaScript.
+import { outdoorSteps } from '../../templates/site/src/lib/directions.js';
 
 let dir: string;
 before(async () => {
@@ -350,7 +352,7 @@ describe('OpenStreetMap snapshot', () => {
 				bbox: [-34, 151, -33.8, 151.4],
 				osmBase: '2026-01-01T00:00:00Z',
 				nodes: { '1': a, '2': b, '3': c, '4': d },
-				ways: [{ id: 10, nodes: [1, 4, 2], tags: { highway: 'footway' } }],
+				ways: [{ id: 10, nodes: [1, 4, 2], tags: { highway: 'footway', name: '南路' } }, { id: 11, nodes: [2, 4], tags: { highway: 'path' } }],
 				entrances: [{ id: 3, entrance: 'main', wheelchair: 'yes' }]
 			})
 		);
@@ -361,8 +363,9 @@ describe('OpenStreetMap snapshot', () => {
 		});
 		assert.ok(nodes.some((node) => node.id === 'entrance:osm:3' && node.accessible === true));
 		assert.equal(files.manifest.files.outdoorNetwork, 'outdoor-network.json');
-		assert.equal(files.outdoorNetwork.edges.length, 2, 'the way is cut at the vertex the entrance joins');
+		assert.equal(files.outdoorNetwork.edges.filter((row: any) => row[0] === 10).length, 2, 'the way is cut at the vertex the entrance joins');
 		assert.match(files.manifest.outdoorSource.license, /ODbL/);
+		assert.deepEqual(files.wayNames, { format: 'campus-map-builder/way-names@1', names: { 南路: ['10'] } });
 	});
 });
 
@@ -414,6 +417,24 @@ describe('outdoor routes without indoor lines', () => {
 		assert.ok(route.distanceMeters > 850 && route.distanceMeters < 950, String(route.distanceMeters));
 		assert.ok(!route.warnings.some((w: any) => w.code === 'no-gopher-way'));
 		assert.equal((await planRoute(graph, request)).route.routeStrategy, 'full-external-fallback');
+	});
+
+	it('writes the street names of the paths, which the directions use', async () => {
+		const raw = await config([buildings[0]!, square({ B: 'C', name: 'Cedar Hall' }, [900, 0], 20)]);
+		raw.routing.outdoor = { source: 'geojson', file: await file(fc([{ ...path, properties: { highway: 'residential', name: 'South Road' } }])) };
+		const { result } = await run(raw);
+		const { names } = (result.files as Record<string, any>).wayNames;
+		assert.deepEqual(Object.keys(names), ['South Road']);
+		const graph = await graphOf(result);
+		const { route } = await planRoute(graph, { origin: { buildingId: 'A' }, destination: { buildingId: 'C' }, accessible: false, allowUnknownAccessibility: true, outdoorOnly: true });
+		const steps = route.legs.flatMap((leg: any) => outdoorSteps(graph, leg, new Map(names['South Road'].map((id: string) => [id, 'South Road']))) ?? []);
+		assert.deepEqual(steps.map((s: any) => [s.kind, s.name ?? s.at]), [['start', 'South Road'], ['arrive', 'Cedar Hall']]);
+
+		const out = join(dir, `names${n++}`);
+		await writeRoutingData(out, result.files);
+		assert.deepEqual(JSON.parse(readFileSync(join(out, 'way-names.json'), 'utf8')).names, names);
+		assert.ok(!Object.values(JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')).files).includes('way-names.json'));
+		assert.equal((await run(await config(buildings))).result.files.wayNames, undefined, 'no file without names');
 	});
 
 	it('names the buildings no path comes near; with none left it is an error', async () => {

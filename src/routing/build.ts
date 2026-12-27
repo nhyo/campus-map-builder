@@ -27,12 +27,15 @@ import {
 	snapEndpoints,
 	type Rec
 } from './network.ts';
-import { connectOutdoor, joinGaps, loadOutdoor } from './outdoor.ts';
+import { connectOutdoor, joinGaps, loadOutdoor, wayNames } from './outdoor.ts';
 import { ROUTING_FORMAT } from './format.ts';
 import { PROJECT_RULES, SOURCE_KINDS, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
 import { setReferenceLatitude } from './geometry.ts';
 import { footprintsFromDisplay, readSources, type SourceLayerInfo, type SourceRecord } from './sources.ts';
 import { indexEntry, indexRetrievedAt } from '../fetch/source-index.ts';
+
+/** Not part of the library's data format, so not in the manifest. */
+export const WAY_NAMES_FILE = 'way-names.json';
 
 export const ROUTING_FILES = {
 	nodes: 'nodes.geojson',
@@ -242,6 +245,8 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	});
 	const files = convertRouteDataFiles(raw as never, 'write') as unknown as Record<string, unknown>;
 	if (!outdoorResult.outdoorNetwork) delete files.outdoorNetwork;
+	const names = outdoor && wayNames(outdoor, outdoorResult.outdoorEdges);
+	if (names) files.wayNames = names;
 	const box = new BoundsBuilder();
 	for (const node of net.nodes.values()) box.add([node.lng, node.lat]);
 	const bbox = outdoor?.bbox;
@@ -314,6 +319,10 @@ export async function writeRoutingData(dir: string, files: Record<string, unknow
 		const path = join(dir, name);
 		await writeFile(path, `${JSON.stringify(files[key])}\n`);
 		paths.push(path);
+	}
+	if (files.wayNames) {
+		paths.push(join(dir, WAY_NAMES_FILE));
+		await writeFile(paths.at(-1)!, `${JSON.stringify(files.wayNames)}\n`);
 	}
 	const manifestPath = join(dir, 'manifest.json');
 	await writeFile(manifestPath, `${JSON.stringify(manifest, null, '\t')}\n`);

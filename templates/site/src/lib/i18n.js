@@ -23,6 +23,39 @@ const WARNINGS_ZH = {
 	'synthetic-entrance': '该建筑没有标出的入口：路线使用建筑离室外路最近的一点。'
 };
 
+/** Walking distances as people say them: 5 m steps, 10 m from 100 m on. @param {number} meters */
+const rounded = (meters) => (meters < 100 ? Math.max(5, Math.round(meters / 5) * 5) : Math.round(meters / 10) * 10);
+
+const TURNS_ZH = { straight: '直行', 'slight-left': '稍向左转', left: '左转', 'sharp-left': '向左后方转', 'slight-right': '稍向右转', right: '右转', 'sharp-right': '向右后方转', back: '掉头' };
+const TURNS_EN = { straight: 'Go straight on', 'slight-left': 'Turn slightly left', left: 'Turn left', 'sharp-left': 'Turn sharp left', 'slight-right': 'Turn slightly right', right: 'Turn right', 'sharp-right': 'Turn sharp right', back: 'Turn back' };
+const HEADINGS_ZH = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+const HEADINGS_EN = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const WAYS_ZH = { path: '步行道', road: '道路' };
+const WAYS_EN = { path: 'the path', road: 'the road' };
+
+/** One step of an outdoor walk. @param {import('./directions.js').OutdoorStep} s */
+function outdoorStepZh(s) {
+	if (s.kind === 'arrive') return s.at ? `到达${s.at}。` : '到达目的地。';
+	const walk = `走 ${rounded(s.meters)} 米${s.stairs ? '（途中有台阶）' : ''}。`;
+	const way = s.name ?? WAYS_ZH[s.way];
+	if (s.kind === 'start') {
+		return `${s.from ? `从${s.from}出发，` : ''}向${HEADINGS_ZH[s.heading]}${s.way === 'stairs' ? '走台阶，' : `沿${way}`}${walk}`;
+	}
+	if (s.way === 'stairs') return `${s.turn === 'straight' ? '' : `${TURNS_ZH[s.turn]}，`}走台阶，约 ${rounded(s.meters)} 米。`;
+	if (s.name && !s.sameName) return `${TURNS_ZH[s.turn]}进入${s.name}，${walk}`;
+	return `${TURNS_ZH[s.turn]}，${s.sameName ? '继续' : ''}沿${way}${walk}`;
+}
+
+/** @param {import('./directions.js').OutdoorStep} s */
+function outdoorStepEn(s) {
+	if (s.kind === 'arrive') return s.at ? `Arrive at ${s.at}.` : 'You have arrived.';
+	const far = `for ${rounded(s.meters)} m${s.stairs ? ' (with some steps)' : ''}.`;
+	const way = s.way === 'stairs' ? 'the stairs' : (s.name ?? WAYS_EN[s.way]);
+	if (s.kind === 'start') return `${s.from ? `From ${s.from}, walk` : 'Walk'} ${HEADINGS_EN[s.heading]} ${s.way === 'stairs' ? 'on' : 'along'} ${way} ${far}`;
+	if (s.way === 'stairs') return `${s.turn === 'straight' ? 'Take' : `${TURNS_EN[s.turn]} and take`} the stairs, about ${rounded(s.meters)} m.`;
+	return `${TURNS_EN[s.turn]} ${s.sameName ? 'to stay on' : 'onto'} ${way} ${far}`;
+}
+
 export const messages = {
 	'zh-CN': {
 		languageName: '中文',
@@ -53,6 +86,7 @@ export const messages = {
 		dataNote: (b, s) => `数据：${b} 栋建筑${s ? `，${s} 条通道线` : ''}`,
 		generated: '数据生成时间',
 		tabBuildings: '建筑',
+		outdoorStep: outdoorStepZh,
 		tabRoute: '路线',
 		openPanel: '展开面板',
 		closePanel: '收起面板',
@@ -144,6 +178,7 @@ export const messages = {
 		dataNote: (b, s) => `Data: ${b} buildings${s ? `, ${s} network lines` : ''}`,
 		generated: 'Data generated',
 		tabBuildings: 'Buildings',
+		outdoorStep: outdoorStepEn,
 		tabRoute: 'Route',
 		openPanel: 'Open the panel',
 		closePanel: 'Close the panel',

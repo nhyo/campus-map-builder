@@ -12,7 +12,7 @@ const config = (features: Partial<Record<'hallways' | 'routes' | 'differentLevel
 		generatedAt: '2026-01-01T00:00:00.000Z',
 		libraryVersion: '0',
 		builderVersion: '0',
-		routing: { enabled: true, allowUnknownAccessibility: true },
+		routing: { enabled: true, allowUnknownAccessibility: true, wayNames: false },
 		features: { buildings: 1, hallways: 0, routes: 0, differentLevel: 0, ...features }
 	});
 

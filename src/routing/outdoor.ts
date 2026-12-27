@@ -32,11 +32,24 @@ export interface OsmSnapshot {
 export interface OutdoorWays {
 	kind: 'osm' | 'geojson';
 	vertices: Map<string, Coord>;
-	ways: { id: string; nodes: string[]; highway: string }[];
+	ways: { id: string; nodes: string[]; highway: string; name?: string }[];
 	entrances: { id: string; point: Coord; entrance: string; wheelchair?: string; name?: string }[];
 	/** Only positions inside this box are used: [south, west, north, east]. */
 	bbox: [number, number, number, number] | null;
 	meta: { source: string; license: string; endpoint?: string; excludedHighway?: string[]; osmBase?: string | null; retrievedAt?: string; bbox?: number[] };
+}
+
+const wayName = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+
+/**
+ * Street names of the ways in use, for the site's directions: way ids by name. Its own file,
+ * since the library's formats have no place for names; the manifest does not list it.
+ */
+export function wayNames(outdoor: OutdoorWays, edges: Rec[]): { format: string; names: Record<string, string[]> } | null {
+	const used = new Set(edges.map((edge) => String(edge.wayId)));
+	const names: Record<string, string[]> = {};
+	for (const { id, name } of outdoor.ways) if (name && used.has(id)) (names[name] ??= []).push(id);
+	return Object.keys(names).length ? { format: 'campus-map-builder/way-names@1', names } : null;
 }
 
 export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<OutdoorWays | null> {
@@ -55,7 +68,7 @@ export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<Outdoo
 		return {
 			kind: 'osm',
 			vertices: new Map(Object.entries(osm.nodes).map(([id, c]) => [id, c as Coord])),
-			ways: osm.ways.map((w) => ({ id: String(w.id), nodes: w.nodes.map(String), highway: w.tags?.highway ?? 'path' })),
+			ways: osm.ways.map((w) => ({ id: String(w.id), nodes: w.nodes.map(String), highway: w.tags?.highway ?? 'path', name: wayName(w.tags?.name) })),
 			entrances: (osm.entrances ?? [])
 				.filter((e) => osm.nodes[String(e.id)])
 				.map((e) => ({ id: String(e.id), point: osm.nodes[String(e.id)] as Coord, entrance: e.entrance, wheelchair: e.wheelchair, name: e.name })),
@@ -97,7 +110,7 @@ export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<Outdoo
 		linesOf(geometry as never).forEach((line, part) => {
 			if (line.length < 2) return;
 			const p = feature.properties ?? {};
-			ways.push({ id: `${p.id ?? feature.id ?? index + 1}${part ? `-${part}` : ''}`, nodes: line.map(vertex), highway: String(p.highway ?? 'path') });
+			ways.push({ id: `${p.id ?? feature.id ?? index + 1}${part ? `-${part}` : ''}`, nodes: line.map(vertex), highway: String(p.highway ?? 'path'), name: wayName(p.name) });
 		});
 	});
 	return {

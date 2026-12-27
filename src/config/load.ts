@@ -342,12 +342,17 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 
 	const routing = routingSection(config, problems);
 	if (routing && !layers.includes('routes') && !layers.includes('differentLevel')) {
-		problems.push(
-			both(
-				'routing：路线数据由网络线生成，需要 inputs.routes 或 inputs.differentLevel；只要地图时删掉 routing 一节',
-				'routing: the routing data is built from the network lines; give inputs.routes or inputs.differentLevel, or remove the routing section for a map only'
-			)
-		);
+		// Without indoor lines, routes run outdoors between buildings: that takes outlines and paths.
+		const outlines = layers.includes('buildings') || Boolean(routing.sources.footprints);
+		const paths = (routing.config.outdoor?.source ?? 'none') !== 'none';
+		if (!outlines || !paths) {
+			problems.push(
+				both(
+					'routing：没有室内通道线（inputs.routes 或 inputs.differentLevel）时只能规划室外路线，需要 inputs.buildings 和 routing.outdoor；只要地图时删掉 routing 一节',
+					'routing: without indoor lines (inputs.routes or inputs.differentLevel) only outdoor routes are possible, which need inputs.buildings and routing.outdoor; remove the routing section for a map only'
+				)
+			);
+		}
 	}
 
 	const lookups = new Map<string, Map<string, unknown>>();

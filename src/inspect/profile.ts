@@ -27,6 +27,8 @@ export interface FileProfile {
 	bounds: Bounds | null;
 	crs: string | null;
 	fields: FieldProfile[];
+	/** Set for an OSM snapshot (paths and entrances, as `fetch` writes them) instead of GeoJSON. */
+	snapshot?: { ways: number; entrances: number };
 	/** Reasons why build would refuse the file. */
 	problems: Bilingual[];
 	/** What to check although build would accept the file. */
@@ -57,6 +59,15 @@ export function profileFields(features: Feature[]): FieldProfile[] {
 export async function profileFile(file: string): Promise<FileProfile> {
 	const data = (await readJsonFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } }) | null;
 	const profile: FileProfile = { file, features: [], geometryTypes: {}, bounds: null, crs: data?.crs?.properties?.name ?? null, fields: [], problems: [], hints: [] };
+	const osm = data as { nodes?: Record<string, [number, number]>; ways?: unknown[]; entrances?: unknown[] } | null;
+	if (osm && !data?.type && osm.nodes && typeof osm.nodes === 'object' && Array.isArray(osm.ways)) {
+		profile.snapshot = { ways: osm.ways.length, entrances: osm.entrances?.length ?? 0 };
+		const box = new BoundsBuilder();
+		for (const position of Object.values(osm.nodes)) box.add(position);
+		profile.bounds = box.toBounds();
+		if (!osm.ways.length) profile.problems.push(both('没有任何道路', 'it has no ways'));
+		return profile;
+	}
 	if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
 		profile.problems.push(both('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection'));
 		return profile;

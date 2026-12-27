@@ -265,13 +265,15 @@ my-campus/
 5. **同楼互通**（开关 `sameBuildingConnected`，见 §5.2 的说明）：同一建筑内不连通的部分按最近点对连接，跨楼层经 `same-building` 转换节点，`schematicGeometry: true`。
 6. **垂直连接**：电梯点按 `elevatorClusterMeters` 聚类成一个连接；楼梯（线或点）按 `stairClusterMeters`；“电梯和楼梯服务本楼所有楼层”规则可关，关掉时只用数据里写明的楼层（`floors` 字段）。
 7. **入口**：入口点在建筑轮廓上或 `entranceBuildingMeters` 内 → 属于该建筑；接到本楼最近的通道节点，以及 `entranceOutdoorMeters` 内最近的室外路网顶点。
-8. **推定入口**（开关 `syntheticEntrances`）：有通道节点、没有入口的建筑，取轮廓离室外路最近的点（≤ `syntheticEntranceOutdoorMeters`），`synthetic: true`。
+8. **推定入口**（开关 `syntheticEntrances`）：有轮廓或通道节点、没有入口的建筑，取轮廓离室外路最近的点（≤ `syntheticEntranceOutdoorMeters`），`synthetic: true`。
 9. **室外路网**：
    - `osm-snapshot`：读 `ways.json`（库脚本的快照格式）；
    - `overpass`：按 `bounds` 下载（显式命令 `campus-map-builder fetch-osm`，结果存进用户数据目录，带 ODbL 署名；`build` 本身不联网）；
    - `geojson`：用户自己的路线，写进 `edges.geojson`（`mode: 'outdoor'`、`type: 'outdoor'` 节点），不写 `outdoor-network.json`；
    - `none`：不接室外路网。
    OSM 来源写 `outdoor-network.json` 紧凑格式（与库脚本相同）。
+   没有室内通道线时，有建筑轮廓和室外路网就能构建：网络部分为空，建筑只经（推定）入口接到室外路。没有配置 `sources.footprints` 时，轮廓取自处理好的 `buildings` 图层。不能作为起终点的建筑列入报告（`building-not-routable`），一栋都不能用时算错误。
+   `build` 和 `validate` 另做导航检查（`src/validate/navigability.ts`）：规划器的长途路线从离目的地最近的出口开始，60 米内要有相通的室外路，所以每个出口都靠近主路网的建筑才直接算走得通；其余建筑各向最近和最远的一栋实际规划一次，只通一头的算“只能到一部分建筑”；主路网内用固定种子抽 50 条。每条最多约 0.1 秒，所以不逐对规划。走不通只算警告（`building-cut-off`、`route-sample-failed`），因为校外建筑可能确实隔开。`compare` 不做这项检查。
 10. **断开部分合并**（可关）：不同连通分量的通道节点距离 ≤ `gapCandidateMeters` 时连接。
 11. **线段属性和状态**：`accessible`、`requiresCard`、`direction`、`environment`、`structure` 默认 `'unknown'`；只在配置的来源（例如非无障碍图层、关闭区域、用户字段映射）明确给出时改写，并记 `evidence`。项目规则见 §5.2，默认值就是 UMN 的设置（全部打开）；用户可以逐条关掉，关掉 `openBothWays` 时状态为 `unknown`。
 12. **建筑表** `buildings.json`、**manifest**：`version = DATA_FORMAT_VERSION`、`network.name`、`thresholdsMeters`（全部实际用到的值）、`estimates`、`projectRules`（打开了哪几条，照 §5.2 的原文逐条写入，顺序与库数据相同）、`sources`（每个输入文件及其时间）、`counts`、`needsManualReview`（占位转换列表）。
@@ -372,12 +374,17 @@ my-campus/
 ## 7. CLI
 
 ```
+campus-map-builder create <文件夹> [--name "<网络名称>"] [--no-build]
+    一步完成 init、inspect --write、names --write（只有 OSM 建筑时）、build、site --build，直接调用这些命令，
+    不另写处理规则；不联网抓取。文件有错或配置不完整时在 build 前停下；可重复运行，只补空缺
 campus-map-builder init [dir] [--preset umn] [--name "<网络名称>"]
     生成 campus-map.config.json 骨架（有 --preset 时只写覆盖部分）
 campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
     列出字段、类型、非空比例、示例值，猜测图层和编码模式（例如 "01-165-04" 形式），
     输出映射草稿和每条的依据，并检查各图层的 buildingId 是否一致；加 --write 时把草稿写进配置
     （写到 layers.<图层>.fields，只补空缺，不覆盖已有的映射，并列出改动）。没有依据的映射留空，不猜。
+    室外道路（线或 OSM 快照）和入口、电梯、楼梯的点由文件名或 OSM 字段认出，写进 routing；
+    build 还用不上的（例如没有室内通道线时的电梯）不写，说明原因，保证写完的配置能用
     提示词里的 map-fields 就是这个命令，不另设别名
 campus-map-builder names [--write] [--config path]
     整理没有名称的 OSM 建筑；confirmed 的名称要有两个独立来源且互不矛盾（build 也检查），

@@ -3,22 +3,29 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { loadConfig } from '../config/load.ts';
+import { LAYERS, type LayerName } from '../config/types.ts';
 import { folderSize, generateSite, libraryDataInSite, siteConfig } from '../site/generate.ts';
 import { PROJECT_RULES } from '../routing/settings.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
 import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, versions, type CommonOptions } from './common.ts';
 
+/** With `quiet` the output is kept back and shown only when the command fails. */
 function run(command: string, args: string[], cwd: string, quiet = false): Promise<number> {
 	return new Promise((done, fail) => {
 		// npm is a .cmd file on Windows, which needs a shell.
-		const child = spawn(command, args, { cwd, stdio: quiet ? 'ignore' : 'inherit', shell: process.platform === 'win32' });
+		const child = spawn(command, args, { cwd, stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit', shell: process.platform === 'win32' });
+		const output: Buffer[] = [];
+		for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk: Buffer) => output.push(chunk));
 		child.on('error', fail);
-		child.on('exit', (code) => done(code ?? 1));
+		child.on('close', (code) => {
+			if (code !== 0) process.stderr.write(Buffer.concat(output));
+			done(code ?? 1);
+		});
 	});
 }
 
-export async function runSite(options: CommonOptions, extra: { out?: string; build: boolean }): Promise<number> {
+export async function runSite(options: CommonOptions, extra: { out?: string; build: boolean; quiet?: boolean }): Promise<number> {
 	const loaded = await loadConfig(options.config, { vars: options.vars });
 	const infoPath = join(loaded.outputDir, BUILD_INFO_FILE);
 	if (!existsSync(infoPath)) {
@@ -31,6 +38,7 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 	const rules: string[] = hasRouting ? (JSON.parse(await readFile(join(routingDir, 'manifest.json'), 'utf8')).projectRules ?? []) : [];
 	const config = siteConfig({
 		routing: { enabled: hasRouting, allowUnknownAccessibility: rules.includes(PROJECT_RULES.unknownAccessibilityAllowed) },
+		features: Object.fromEntries(LAYERS.map((layer) => [layer, info.display[layer]?.features ?? 0])) as Record<LayerName, number>,
 		settings: loaded.config.site ?? {},
 		networkName: info.network.name,
 		bounds: info.bounds,
@@ -52,8 +60,10 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 		else print(t(L, `下一步：cd ${rel(outDir)} && npm install && npm run build`, `Next: cd ${rel(outDir)} && npm install && npm run build`));
 		return EXIT.ok;
 	}
+	const quiet = extra.quiet || options.json;
+	if (quiet && !options.json) print(t(L, '安装依赖并构建，约需一分钟……', 'Installing packages and building, about a minute …'));
 	for (const args of [['install', '--no-audit', '--no-fund'], ['run', 'build']]) {
-		const code = await run('npm', args, outDir, options.json);
+		const code = await run('npm', args, outDir, quiet);
 		if (code !== 0) {
 			process.stderr.write(t(L, `npm ${args.join(' ')} 失败（退出码 ${code}）\n`, `npm ${args.join(' ')} failed (exit code ${code})\n`));
 			return EXIT.dataErrors;

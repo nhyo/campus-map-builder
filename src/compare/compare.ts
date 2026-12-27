@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildRouteGraph, parseRouteData, planHybridRoute, validatePlannedRoute, type PlannedRoute, type RouteGraph } from 'umn-campus-map/routing/core';
+import { seededRandom } from '../random.ts';
 import { LAYERS, LAYER_FILES, type LayerName } from '../config/types.ts';
 import type { DatasetLocation } from '../validate/dataset.ts';
 
@@ -254,22 +255,11 @@ export async function compareRoutes(a: RouteGraph, b: RouteGraph, cases: RouteCa
 	return out;
 }
 
-/** Deterministic pseudo-random numbers (mulberry32). */
-function random(seed: number) {
-	let t = seed >>> 0;
-	return () => {
-		t = (t + 0x6d2b79f5) >>> 0;
-		let r = Math.imul(t ^ (t >>> 15), 1 | t);
-		r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-		return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
 /** `count` building pairs drawn with a fixed seed from the buildings both data sets have. */
 export function sampleRouteCases(a: RouteGraph, b: RouteGraph, count: number, seed = 1): RouteCase[] {
 	const inB = new Set((b.buildings ?? []).map((x) => x.id));
 	const ids = (a.buildings ?? []).map((x) => x.id).filter((id) => inB.has(id)).sort();
-	const next = random(seed);
+	const next = seededRandom(seed);
 	const cases: RouteCase[] = [];
 	for (let i = 0; i < count && ids.length > 1; i += 1) {
 		const from = ids[Math.floor(next() * ids.length)]!;

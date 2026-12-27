@@ -32,8 +32,8 @@
 	import { directionText, failedRouteLines } from 'umn-campus-map';
 	import { floorText } from '#lib/i18n.js';
 
-	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, plannedRoute: any }} */
-	let { m, locale, labels, index, allowUnknownAccessibility, picker, plannedRoute = $bindable(null) } = $props();
+	/** @type {{ m: any, locale: string, labels: any, index: import('umn-campus-map').CampusMapIndex | null, allowUnknownAccessibility: boolean, outdoorOnly: boolean, picker: ReturnType<typeof import('#lib/map-picker.js').createMapPicker>, plannedRoute: any }} */
+	let { m, locale, labels, index, allowUnknownAccessibility, outdoorOnly, picker, plannedRoute = $bindable(null) } = $props();
 
 	let graph = $state.raw(null);
 	let loading = $state(true);
@@ -239,7 +239,8 @@
 				origin: endpoint('origin', originId, originFloor),
 				destination: endpoint('destination', destinationId, destinationFloor),
 				accessible,
-				allowUnknownAccessibility
+				allowUnknownAccessibility,
+				outdoorOnly
 			});
 			if (current !== revision) return;
 			result = planned;

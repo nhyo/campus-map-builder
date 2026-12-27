@@ -5,10 +5,11 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FeatureCollection } from 'geojson';
-import { parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing/core';
+import { buildRouteGraph, parseRouteData, validateRouteData, type RawRouteData } from 'umn-campus-map/routing/core';
 import { LAYERS, LAYER_FILES, LINE_LAYERS, type Bounds, type LayerName } from '../config/types.ts';
 import { BoundsBuilder, expandBounds, positionsOf } from '../geo/basic.ts';
 import { IssueList } from '../report/issues.ts';
+import { checkNavigability, navigabilityIssues, type Navigability } from './navigability.ts';
 import { createSchemaValidators, type FileSchemaName } from './schemas.ts';
 import { DEFAULT_BOUNDS_MARGIN_METERS } from '../display/build.ts';
 
@@ -44,10 +45,12 @@ export interface DatasetValidation {
 	issues: IssueList;
 	bounds: Bounds | null;
 	segmentIds: string[];
-	routing: { checked: boolean; networkName?: string; counts?: Record<string, number> };
+	routing: { checked: boolean; networkName?: string; counts?: Record<string, number>; navigability?: Navigability };
 }
 
 export interface ValidateDatasetOptions {
+	/** Also plan routes between buildings. Skipped when the routing data has errors. */
+	navigability?: boolean;
 	/** Coordinates must fall in this box. Default: the display data's extent plus 300 m. */
 	bounds?: Bounds | null;
 }
@@ -163,6 +166,10 @@ export async function validateDataset(location: DatasetLocation, options: Valida
 			routing.checked = true;
 			routing.networkName = manifest.network?.name;
 			routing.counts = report.checked;
+			if (options.navigability && !issues.hasErrors) {
+				routing.navigability = await checkNavigability(buildRouteGraph(data));
+				navigabilityIssues(routing.navigability, issues);
+			}
 		}
 	}
 	return { issues, bounds, segmentIds: segmentIds.sort(), routing };

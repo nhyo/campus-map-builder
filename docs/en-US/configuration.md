@@ -262,6 +262,8 @@ In `default.name`, `{code}` is the floor code and `{n}` the number without leadi
 ```
 
 - Every kind in `sources` is optional: `elevators`, `accessibleElevators`, `floorNameChanges`, `notAccessible`, `stairs`, `entrances`, `routeConnections`, `footprints`, `closures`, `infoLabels`, `wayfinding`, `structures`. The more data there is, the less the rules have to assume.
+- Without indoor lines (`inputs.routes`, `inputs.differentLevel`), `inputs.buildings` and `outdoor` are enough for outdoor routes between buildings.
+- Without `sources.footprints`, the outlines and names of `inputs.buildings` are used.
 - `sources.<kind>.objectId` maps the id of a feature; the default is `OBJECTID`, else its position in the file.
 - `outdoor.source` is `none`, `osm-snapshot` (the OSM snapshot `fetch` writes) or `geojson` (your own lines, which must share positions where they meet).
 - `segments.fields` reads `createdAt`, `updatedAt`, `environment` and `siteBuildingFloor` from the line features.
@@ -416,6 +418,6 @@ Running `names --write` again keeps `confirmed` and `checked` rows and works out
 | `bounds` | `"auto"` | Area the map can move in; `null` for no limit |
 | `center` | `"auto"` | `[latitude, longitude]` |
 | `initialZoom`, `minZoom`, `maxZoom` | 16, 14, 22 | Zoom levels |
-| `controls` | all `true` | `legend`, `zoom`, `modeToggle`, `modeBadge` |
+| `controls` | `true` | `legend`, `zoom`, `modeToggle`, `modeBadge`. Without indoor layers, `legend` and `modeBadge` default to `false` |
 | `startInNetworkMode` | `true` | Show the network layer on opening |
 | `libraryVersion` | the build's version | umn-campus-map version the site installs |

@@ -5,6 +5,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { BuilderConfig, InputSpec, LayerName } from '../config/types.ts';
 import { both, type Bilingual } from '../text.ts';
 import type { LayerSuggestion } from './suggest.ts';
+import type { RoutingSuggestion } from './routing.ts';
 
 export interface ConfigUpdate {
 	config: Record<string, any>;
@@ -26,7 +27,8 @@ export function planUpdate(
 	merged: Partial<BuilderConfig>,
 	baseDir: string,
 	suggestions: LayerSuggestion[],
-	resolveInput: (file: string) => string = (file) => (isAbsolute(file) ? resolve(file) : resolve(baseDir, file))
+	resolveInput: (file: string) => string = (file) => (isAbsolute(file) ? resolve(file) : resolve(baseDir, file)),
+	routing: RoutingSuggestion[] = []
 ): ConfigUpdate {
 	const config = structuredClone(raw);
 	const update: ConfigUpdate = { config, added: [], kept: [] };
@@ -57,7 +59,86 @@ export function planUpdate(
 			update.added.push({ path: `layers.${layer}.fields.${target}`, value: expression });
 		}
 	}
+	addRouting(update, raw, merged, baseDir, suggestions, resolveInput, routing);
 	return update;
+}
+
+/** The `routing` section: outdoor paths, points, and `{}` for indoor lines alone. Only what `build` can use. */
+function addRouting(
+	update: ConfigUpdate,
+	raw: Record<string, any>,
+	merged: Partial<BuilderConfig>,
+	baseDir: string,
+	suggestions: LayerSuggestion[],
+	resolveInput: (file: string) => string,
+	routing: RoutingSuggestion[]
+): void {
+	const { config } = update;
+	const has = (layer: LayerName) => Boolean(merged.inputs?.[layer]?.length || config.inputs?.[layer]?.length);
+	const lines = has('routes') || has('differentLevel');
+	const newLines = suggestions.some(({ layer }) => layer === 'routes' || layer === 'differentLevel');
+	const section = () => (config.routing ??= {});
+
+	const current = merged.routing?.outdoor;
+	let outdoor = Boolean(current && current.source !== 'none');
+	let outdoorFile = current && current.source !== 'none' ? resolveInput(current.file) : null;
+	for (const { role, source, file } of routing) {
+		if (role !== 'outdoor') continue;
+		const path = configPath(baseDir, resolve(file));
+		if (outdoorFile === resolve(file)) {
+			update.kept.push(both('routing.outdoor 已经是这个文件，保持不变', 'routing.outdoor already is this file; left as it is'));
+		} else if (current || outdoorFile) {
+			update.kept.push(both(`routing.outdoor 只能有一个来源，已经设置，没有加入 ${path}`, `routing.outdoor takes one source and is already set; ${path} was not added`));
+		} else if (!lines && !has('buildings') && !merged.routing?.sources?.footprints) {
+			update.kept.push(both(`${path}：规划室外路线还需要建筑轮廓，没有写入；加入建筑后再运行一次`, `${path}: outdoor routes also need building outlines, so it was not added; run this again once there are buildings`));
+		} else {
+			const value = { source, file: path };
+			section().outdoor = value;
+			update.added.push({ path: 'routing.outdoor', value });
+			outdoor = true;
+			outdoorFile = resolve(file);
+		}
+	}
+
+	for (const { role, file, fields, objectId, open } of routing) {
+		if (role === 'outdoor') continue;
+		const path = configPath(baseDir, resolve(file));
+		const at = `routing.sources.${role}`;
+		const present = merged.routing?.sources?.[role];
+		if (present?.inputs?.some((input) => resolveInput(input.file) === resolve(file))) {
+			update.kept.push(both(`${at} 已有 ${path}，保持不变`, `${at} already has ${path}; left as it is`));
+			continue;
+		}
+		if (config.routing?.sources?.[role] || present) {
+			update.kept.push(both(`${at} 已经设置，没有加入 ${path}`, `${at} is already set; ${path} was not added`));
+			continue;
+		}
+		if (!lines && (role !== 'entrances' || !outdoor)) {
+			update.kept.push(
+				role === 'entrances'
+					? both(`${path}：入口要有室外道路或室内通道线才用得上，没有写入`, `${path}: entrances are of use only with outdoor paths or indoor lines, so it was not added`)
+					: both(`${path}：电梯和楼梯要有室内通道线才用得上，没有写入`, `${path}: elevators and stairs are of use only with indoor lines, so it was not added`)
+			);
+			continue;
+		}
+		if (open.length) {
+			const targets = open.map((o) => o.target).join(', ');
+			update.kept.push(both(`${path}：没有找到 ${targets}，没有写入；请手工写进 ${at}`, `${path}: no field for ${targets}, so it was not added; add it to ${at} by hand`));
+			continue;
+		}
+		const value = {
+			inputs: [{ file: path }],
+			...(fields.length ? { fields: Object.fromEntries(fields.map((f) => [f.target, f.expression])) } : {}),
+			...(objectId ? { objectId } : {})
+		};
+		(section().sources ??= {})[role] = value;
+		update.added.push({ path: at, value });
+	}
+
+	if (newLines && !merged.routing && !config.routing) {
+		config.routing = {};
+		update.added.push({ path: 'routing', value: {} });
+	}
 }
 
 function mapping(config: Partial<BuilderConfig>, layer: LayerName, target: string): string | null {

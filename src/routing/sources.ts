@@ -41,7 +41,7 @@ export interface SourceLayerInfo {
 	where?: string;
 	/** Snapshot file, for reading its index.json. */
 	file: string;
-	featureCount: number;
+	featureCount?: number;
 	/** Latest edit date: from the input, else the newest `updatedAt` of its features. */
 	dataLastEditDate?: string;
 }
@@ -164,6 +164,44 @@ async function readSource(
 		});
 	}
 	return out;
+}
+
+/**
+ * Outlines for the routing build from the finished `buildings` layer, for a config without
+ * `routing.sources.footprints`: coordinates, ids and names are the ones on the map.
+ */
+export function footprintsFromDisplay(loaded: LoadedConfig, features: Feature[], convertedAt: string): { records: SourceRecord[]; layers: SourceLayerInfo[] } {
+	const inputs = loaded.config.inputs.buildings ?? [];
+	const first = inputs[0];
+	if (!first || !features.length) return { records: [], layers: [] };
+	// Features of several files are not told apart here: no single file is named as their source.
+	const input = inputs.length === 1 ? first : { file: first.file, layer: 'buildings' };
+	const records = features.map((feature, index): SourceRecord => {
+		const { buildingId, buildingName } = feature.properties as { buildingId: string; buildingName?: string };
+		return {
+			kind: 'footprints',
+			objectId: index + 1,
+			layer: layerNameOf(input),
+			geometry: feature.geometry,
+			fields: { buildingId, ...(isEmpty(buildingName) ? {} : { buildingName }) },
+			provenance: provenanceOf(input, index + 1, convertedAt)
+		};
+	});
+	const layers = inputs.map((each): SourceLayerInfo => {
+		const layer = layerNameOf(each);
+		const entry = indexEntry(each.file, layer);
+		return {
+			kind: 'footprints',
+			layer,
+			file: each.file,
+			title: each.title ?? entry?.title,
+			url: each.url ?? entry?.url,
+			where: entry?.where,
+			featureCount: entry?.featureCount ?? (inputs.length === 1 ? features.length : undefined),
+			dataLastEditDate: entry?.updatedAt
+		};
+	});
+	return { records, layers };
 }
 
 export async function readSources(

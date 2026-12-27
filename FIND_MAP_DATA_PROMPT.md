@@ -64,7 +64,7 @@ cd my-campus
 
 ```text
 campus-map-builder fetch
-campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder inspect sources/osm/buildings.geojson sources/osm/ways.json --write
 campus-map-builder names --write
 ```
 
@@ -88,17 +88,27 @@ campus-map-builder names --write
 
 ### 第 6 步：生成和检查
 
+第 3 步的 `inspect` 已经把抓来的道路写进配置，有建筑和道路就能规划楼与楼之间的室外路线。配置里应该有这一节，没有时补上：
+
+```json
+{
+  "routing": {
+    "outdoor": { "source": "osm-snapshot", "file": "sources/osm/ways.json" }
+  }
+}
+```
+
 ```text
 campus-map-builder build
 campus-map-builder validate
 campus-map-builder site --build
 ```
 
-读 `out/report.md`：有错误就回到出错的步骤改，警告逐条处理或说明。然后运行 `npm run preview --prefix out/site`，打开网站，检查建筑与底图重合，搜索图书馆、主楼和食堂能找到。没有浏览器时写明网站没有打开看过。
+读 `out/report.md`：有错误就回到出错的步骤改，警告逐条处理或说明。然后运行 `npm run preview --prefix out/site`，打开网站，检查建筑与底图重合，搜索图书馆、主楼和食堂能找到。有路线时，规划三条熟悉的路线，核对走向和距离。没有浏览器时写明网站没有打开看过。
 
 ### 第 7 步：交付
 
-按[交付格式](#交付格式)报告，开头用一句话分清三件事：地图能用来做什么、有多少楼名经过两个以上来源核对、有多少只来自 OSM 或仍然无名。没有室内通道线时写明只能做展示地图。公开时必须署名“© OpenStreetMap contributors”。
+按[交付格式](#交付格式)报告，开头用一句话分清三件事：地图能用来做什么、有多少楼名经过两个以上来源核对、有多少只来自 OSM 或仍然无名。没有室内通道线时写明只能规划室外路线，入口多为推定；连道路也没有时，写明只能做展示地图。公开时必须署名“© OpenStreetMap contributors”。
 
 ## 联网搜索
 
@@ -264,7 +274,7 @@ OSM 在楼内的同名地点或名称标签算一个来源，由 `names` 自动�
 
 1. **图层与来源表。** 每行写目标图层、首选或备选来源、原始页面和实际资源链接、访问和使用状态、实测日期及样本数或范围、几何和映射字段、缺口。注明“样本已验证”“仅核对文档”或“待授权 / 无法验证”。对新旧数据或同名校区给出取舍依据。
 2. **可复现的快照说明。** 为选定来源记录文件名、查询或下载方法、快照日期、CRS、过滤与分页规则、数据许可链接、署名文本及转换参数。若已保存，给出实际文件路径和要素数。列出剩余待确认事项。
-3. **builder 配置及验证结果。** 根据实测属性给出最小 `campus-map.config.json` 或待合并的配置片段，把原始字段映射到 `buildingId`、`floor`、`buildingName`、`featureId` 等适用字段。只为有依据的连接启用路线构建。只有建筑轮廓时可先生成展示地图，缺失室内线路列为后续数据需求。有 CLI 环境就运行 `build`、`validate`，查看报告、每层要素数与坐标范围。有路网时抽查已知建筑、同层连接或跨层路线。记录命令和实际结果。
+3. **builder 配置及验证结果。** 根据实测属性给出最小 `campus-map.config.json` 或待合并的配置片段，把原始字段映射到 `buildingId`、`floor`、`buildingName`、`featureId` 等适用字段。只为有依据的连接启用路线构建。有建筑轮廓和室外道路时可以生成室外路线，只有建筑轮廓时先生成展示地图；缺失的室内线路列为后续数据需求。有 CLI 环境就运行 `build`、`validate`，查看报告、每层要素数与坐标范围。有路网时抽查已知建筑、同层连接或跨层路线。记录命令和实际结果。
 4. **历史标注匹配表（涉及旧地图时）。** 列出旧名称和来源版本、确认的规范名称和几何 ID、匹配证据、历史房间摘要。单独交付待核对清单，统计已匹配的旧条目数、生成的地图标记数及未匹配数。
 5. **建筑名称补全结果。** 给出补全前后的数量（按 `status` 分开）、对照表路径、每条 `confirmed` 的依据和来源、来源矛盾的名称、与楼名单比对的结果，以及按面积排序的待核对清单。
 6. **搜索盲区与接手路径。** 简述哪些渠道没找到可复用矢量数据，列出最具体的下一步，如向设施管理或无障碍办公室申请某层导出、向小程序开发者索取 GeoJSON 或数据字典。留下可以马上用于展示的资料，也标明仍需要哪些数据才能做可靠寻路。

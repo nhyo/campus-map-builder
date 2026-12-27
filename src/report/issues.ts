@@ -260,6 +260,36 @@ export const WORDING = {
 			en: (p) => `Check the field mapping and where filters of routing.sources.${p.kind}.`
 		}
 	},
+	'building-not-routable': {
+		message: {
+			'zh-CN': (p) => `${p.all ? '没有一栋建筑能规划路线：' : ''}${p.count} 栋建筑不能作为路线的起点或终点：${list(p.samples)}`,
+			en: (p) => `${p.all ? 'No building can be used in a route: ' : ''}${p.count} buildings cannot be the start or end of a route: ${list(p.samples)}`
+		},
+		fix: {
+			'zh-CN': (p) => (p.synthetic ? `${p.meters} 米内没有室外路。核对 routing.outdoor 的范围和坐标，或补上缺少的路。` : '这些建筑没有连到室外路的入口。补上 routing.sources.entrances，或打开 projectRules.syntheticEntrances。'),
+			en: (p) => (p.synthetic ? `There is no outdoor path within ${p.meters} m. Check the area and coordinates of routing.outdoor, or add the missing paths.` : 'They have no entrance joined to an outdoor path. Add routing.sources.entrances, or turn on projectRules.syntheticEntrances.')
+		}
+	},
+	'building-cut-off': {
+		message: {
+			'zh-CN': (p) => `${p.count} 栋建筑到不了全部或部分建筑（其余 ${p.connected} 栋互相走得通）。${p.limited.length ? `只能到一部分建筑，有出口接在一小段孤立的路上：${list(p.limited)}。` : ''}${p.cutOff.length ? `附近的路和主路网不相连：${list(p.cutOff)}。` : ''}${p.noPath.length ? `没有连到室外路，或离路太远：${list(p.noPath)}。` : ''}`,
+			en: (p) => `${p.count} buildings have no route to some or all others (the remaining ${p.connected} connect).${p.limited.length ? ` They reach only some buildings, because a door leads to a short isolated path: ${list(p.limited)}.` : ''}${p.cutOff.length ? ` The path nearby does not join the main network: ${list(p.cutOff)}.` : ''}${p.noPath.length ? ` Not joined to an outdoor path, or too far from one: ${list(p.noPath)}.` : ''}`
+		},
+		fix: {
+			'zh-CN': () => '补上缺少的路或入口。自己画的路要在路口共用坐标点，差一点也不算相连。校外或确实隔开的建筑可以不管。',
+			en: () => 'Add the missing paths or entrances. Paths of your own must share a position where they meet; ends that nearly touch do not count. Ignore this for buildings that really are separate.'
+		}
+	},
+	'route-sample-failed': {
+		message: {
+			'zh-CN': (p) => `抽查 ${p.sampled} 条路线，${p.count} 条没有得出可用的路线：${list(p.samples)}`,
+			en: (p) => `${p.count} of ${p.sampled} sampled routes gave no usable route: ${list(p.samples)}`
+		},
+		fix: {
+			'zh-CN': () => '两端都靠近主路网。可能是两栋楼接在同一个路点上（路线长 0 米），补上它们之间的路或各自的入口；也可能是附近有单向或关闭的线段。',
+			en: () => 'Both ends are near the main paths. The two buildings may join at the same point (a route of 0 m): add the path between them or their own entrances. Otherwise look for one-way or closed segments nearby.'
+		}
+	},
 	'missing-file': {
 		message: {
 			'zh-CN': (p) => `缺少文件 ${p.name}。`,

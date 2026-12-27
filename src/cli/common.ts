@@ -23,9 +23,23 @@ export class UsageError extends Error {
 /** Picks the Chinese or English text. */
 export const t = (lang: Lang, zh: string, en: string): string => (lang === 'zh-CN' ? zh : en);
 
+let capture: string[] | null = null;
+
 export const print = (text: string): void => {
-	process.stdout.write(`${text}\n`);
+	if (capture) capture.push(text);
+	else process.stdout.write(`${text}\n`);
 };
+
+/** Runs a command and returns what it would have printed. */
+export async function captured(run: () => Promise<number>): Promise<{ code: number; text: string }> {
+	const before = capture;
+	const lines: string[] = (capture = []);
+	try {
+		return { code: await run(), text: lines.join('\n') };
+	} finally {
+		capture = before;
+	}
+}
 
 const pkg = (name: string): { version: string } =>
 	JSON.parse(readFileSync(new URL(name, import.meta.url), 'utf8')) as { version: string };

@@ -36,7 +36,32 @@ npm link
 
 At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`. Coordinates from Amap, Tencent or Baidu need no conversion of your own; see the [configuration reference](configuration.md#coordinates-from-amap-tencent-and-baidu).
 
-Building outlines alone make a display map, not routes. Routing data is built from the lines in `routes` or `differentLevel`; outdoor paths cannot replace them. If you have no such data, see [drawing indoor lines](indoor-lines.md).
+The data you have decides which routes are possible:
+
+| Data | Result |
+|---|---|
+| Building outlines only | A display map without routes |
+| Building outlines and outdoor paths | Outdoor walking routes between buildings |
+| Indoor lines as well (`routes`, `differentLevel`) | Indoor routes, changes of floor, and routes that combine indoors and outdoors |
+
+Outdoor paths, entrances, elevators and stairs are not display layers: `inspect` puts them in `routing`, see step 4. If you have no indoor lines, see [drawing indoor lines](indoor-lines.md).
+
+## All in one command
+
+Put the files in one folder (subfolders are fine), for example `my-campus/raw/`, and run:
+
+```powershell
+campus-map-builder create my-campus --name "My Campus"
+npm run preview --prefix my-campus/out/site
+```
+
+`create` lists what each file is used for and makes the data, the report and the site. Check that list: all areas count as buildings (unless the file name suggests hallways), so leave out files such as the campus boundary or lawns, and correct a wrong guess in the config.
+
+- When a file is broken or a field cannot be worked out, it stops and says so. Fix that and run the same command again.
+- Run the same command after adding files, too; the existing config and mappings are not changed.
+- Building the site for the first time needs the network to install its packages.
+
+Steps 3 to 6 below do the same one at a time, for when you need to adjust something.
 
 ## 3. Create the config
 
@@ -60,8 +85,10 @@ campus-map-builder inspect raw/buildings.geojson --write
 ```
 
 - With several layers, pass all files at once (`inspect raw/buildings.geojson raw/corridors.geojson`), so that `inspect` can check that they share building ids.
+- Pass the routing data along: `inspect raw/buildings.geojson raw/paths.geojson raw/entrances.geojson --write`. Outdoor paths, entrances, elevators and stairs are recognised by the file name or by OpenStreetMap fields and go in `routing`; indoor lines alone get `"routing": {}`.
+- A file that is of no use yet, such as elevators without indoor lines, is not added, and `inspect` says why.
 - `--write` only fills gaps; existing mappings stay as they are.
-- If the layer guess is wrong, name it with `--layer routes`.
+- If the guess is wrong, name it with `--layer`, one kind of file at a time: one of the four layers, or `outdoor`, `entrances`, `elevators`, `stairs`.
 - The draft is a guess. Targets without evidence stay open; fill them in with the [configuration reference](configuration.md).
 
 ### No data yet: download it from OpenStreetMap
@@ -81,12 +108,14 @@ Search for the school on [openstreetmap.org](https://www.openstreetmap.org/), op
 ```
 
 ```powershell
-campus-map-builder fetch --only osm-buildings,osm-places
-campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder fetch
+campus-map-builder inspect sources/osm/buildings.geojson sources/osm/ways.json --write
 campus-map-builder names --write
 ```
 
 `names` sorts out buildings without a name and lists those still to be confirmed in `sources/names-pending.json`; see the [configuration reference](configuration.md#buildings-without-a-name).
+
+`fetch` also saves paths and entrances in `sources/osm/ways.json`, which routes need.
 
 Then go on to step 5. How complete the data is differs from school to school, and a public map must credit "© OpenStreetMap contributors".
 
@@ -99,7 +128,19 @@ campus-map-builder validate
 
 The result is in `out/`. Open `out/report.md`, fix the errors and read the warnings. When there are errors no new data is written and earlier output is unchanged.
 
-For routes, add `"routing": {}` to the config and run `build` again. The [rules](rules.md) page describes the defaults.
+With routing data, the “Navigation check” section of the report says how many buildings connect and lists those that reach only some of the others or none. Usually a stretch of path is missing nearby, or your own paths do not share a position where they meet. The check does not require step-free routes, and whether routes match the real campus still needs a walk along a few of them.
+
+When the config has a `routing` section, `build` also makes the routing data. `inspect --write` has added it, for example:
+
+```json
+{
+  "routing": {
+    "outdoor": { "source": "osm-snapshot", "file": "sources/osm/ways.json" }
+  }
+}
+```
+
+Your own paths are `{ "source": "geojson", "file": "raw/paths.geojson" }`; the lines must share positions where they meet. Remove the section for a map only. A building without a mapped entrance is entered where its outline is closest to a path. The [rules](rules.md) page describes the defaults.
 
 ## 6. Generate the site
 

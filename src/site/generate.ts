@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Bounds, SiteSettings } from '../config/types.ts';
+import type { Bounds, LayerName, SiteSettings } from '../config/types.ts';
 
 export const TEMPLATE_DIR = fileURLToPath(new URL('../../templates/site/', import.meta.url));
 
@@ -53,6 +53,8 @@ export interface SiteConfig {
 	startInNetworkMode: boolean;
 	/** Route panel: on when the data set has routing data. */
 	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
+	/** The data set has indoor lines; without them the site does not speak of an indoor network. */
+	indoorLines: boolean;
 	data: { generatedAt: string; libraryVersion: string; builderVersion: string };
 }
 
@@ -66,6 +68,8 @@ export interface SiteInput {
 	libraryVersion: string;
 	builderVersion: string;
 	routing: { enabled: boolean; allowUnknownAccessibility: boolean };
+	/** Features per display layer (from build.json). */
+	features: Record<LayerName, number>;
 }
 
 function deepMergeTheme(base: Record<string, unknown>, extra: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -96,6 +100,9 @@ export function siteConfig(input: SiteInput): SiteConfig {
 	const middle = input.dataBounds ?? bounds;
 	const center: [number, number] =
 		Array.isArray(s.center) ? (s.center as [number, number]) : middle ? [(middle.south + middle.north) / 2, (middle.west + middle.east) / 2] : [0, 0];
+	const indoorLines = input.features.routes + input.features.differentLevel > 0;
+	// The legend and the mode badge explain the indoor layers: off by default when there are none.
+	const indoor = indoorLines || input.features.hallways > 0;
 	return {
 		title,
 		networkName: s.networkName ?? input.networkName,
@@ -108,9 +115,10 @@ export function siteConfig(input: SiteInput): SiteConfig {
 		initialZoom: s.initialZoom ?? 16,
 		minZoom: s.minZoom ?? 14,
 		maxZoom: s.maxZoom ?? 22,
-		controls: { legend: true, zoom: true, modeToggle: true, modeBadge: true, ...s.controls },
+		controls: { legend: indoor, zoom: true, modeToggle: true, modeBadge: indoor, ...s.controls },
 		startInNetworkMode: s.startInNetworkMode ?? true,
 		routing: input.routing,
+		indoorLines,
 		data: { generatedAt: input.generatedAt, libraryVersion: input.libraryVersion, builderVersion: input.builderVersion }
 	};
 }

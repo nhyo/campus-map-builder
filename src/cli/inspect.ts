@@ -4,6 +4,7 @@ import { ConfigError, deepMerge, readPreset, resolveConfig } from '../config/loa
 import { LAYERS, type BuilderConfig, type LayerName } from '../config/types.ts';
 import { profileFile, type FileProfile } from '../inspect/profile.ts';
 import { checkSharedIds, guessLayer, suggestFields, type LayerGuess, type LayerSuggestion } from '../inspect/suggest.ts';
+import { ROUTING_ROLES, guessRole, suggestRouting, type RoleGuess, type RoutingRole, type RoutingSuggestion } from '../inspect/routing.ts';
 import { formatLike, planUpdate, type ConfigUpdate } from '../inspect/update.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { both } from '../text.ts';
@@ -18,10 +19,12 @@ const cut = (value: unknown, max = 40): string => {
 export async function runInspect(options: CommonOptions, files: string[], extra: { layer?: string; write: boolean }): Promise<number> {
 	const L = options.lang;
 	if (!files.length) throw new UsageError(both('inspect 需要至少一个 GeoJSON 文件：inspect <文件...>', 'inspect needs at least one GeoJSON file: inspect <file...>'));
-	if (extra.layer && !LAYERS.includes(extra.layer as LayerName)) {
-		throw new UsageError(both(`--layer 只能是 ${LAYERS.join('、')}`, `--layer must be one of ${LAYERS.join(', ')}`));
+	const choices: string[] = [...LAYERS, ...ROUTING_ROLES];
+	if (extra.layer && !choices.includes(extra.layer)) {
+		throw new UsageError(both(`--layer 只能是 ${choices.join('、')}`, `--layer must be one of ${choices.join(', ')}`));
 	}
-	const inspected: { profile: FileProfile; guess: LayerGuess }[] = [];
+	const given = both('由 --layer 指定', 'given with --layer');
+	const inspected: { profile: FileProfile; guess: LayerGuess; role: RoleGuess | null }[] = [];
 	for (const file of new Set(files.map((f) => resolve(f)))) {
 		let profile: FileProfile;
 		try {
@@ -30,10 +33,11 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 			const reason = readFailure(error);
 			throw new UsageError(both(`${file}：${reason['zh-CN']}`, `${file}: ${reason.en}`));
 		}
-		const guess: LayerGuess = extra.layer
-			? { layer: extra.layer as LayerName, reason: both('由 --layer 指定', 'given with --layer') }
-			: guessLayer(profile);
-		inspected.push({ profile, guess });
+		if (extra.layer && profile.snapshot && extra.layer !== 'outdoor') throw new UsageError(both(`${file} 是 OSM 道路快照，只能用作 outdoor`, `${file} is an OSM snapshot of paths; it can only be outdoor`));
+		const asRole = ROUTING_ROLES.includes(extra.layer as RoutingRole);
+		const role: RoleGuess | null = !extra.layer ? guessRole(profile) : asRole ? { role: extra.layer as RoutingRole, reason: given } : null;
+		const guess: LayerGuess = role ? { layer: null, reason: role.reason } : extra.layer ? { layer: extra.layer as LayerName, reason: given } : guessLayer(profile);
+		inspected.push({ profile, guess, role });
 	}
 	const usable = inspected.filter(({ profile }) => !profile.problems.length);
 	const suggestions = LAYERS.flatMap((layer) => {
@@ -41,17 +45,23 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		return profiles.length ? [suggestFields(layer, profiles)] : [];
 	});
 
-	const warnings = checkSharedIds(
-		suggestions.map((suggestion) => ({
+	const routing = usable.flatMap(({ profile, role }) => (role ? [suggestRouting(role.role, profile)] : []));
+
+	const warnings = checkSharedIds([
+		...suggestions.map((suggestion) => ({
 			suggestion,
 			features: usable.filter(({ guess }) => guess.layer === suggestion.layer).flatMap(({ profile }) => profile.features)
+		})),
+		...routing.map((suggestion) => ({
+			suggestion: { layer: suggestion.role, fields: suggestion.fields },
+			features: usable.find(({ profile }) => profile.file === suggestion.file)!.profile.features
 		}))
-	);
+	]);
 
 	let update: ConfigUpdate | null = null;
 	let remaining: string[] = [];
 	if (extra.write) {
-		const written = await writeUpdate(options, suggestions);
+		const written = await writeUpdate(options, suggestions, routing);
 		update = written.update;
 		remaining = written.remaining;
 	}
@@ -62,13 +72,14 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 				{
 					command: 'inspect',
 					ok,
-					files: inspected.map(({ profile, guess }) => ({
+					files: inspected.map(({ profile, guess, role }) => ({
 						file: profile.file,
-						features: profile.features.length,
+						features: profile.snapshot?.ways ?? profile.features.length,
 						geometryTypes: profile.geometryTypes,
 						bounds: profile.bounds,
 						crs: profile.crs,
 						layer: guess.layer,
+						routing: role?.role ?? null,
 						layerReason: guess.reason[L],
 						problems: profile.problems.map((p) => p[L]),
 						hints: profile.hints.map((h) => h[L]),
@@ -78,6 +89,12 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 						...s,
 						fields: s.fields.map((f) => ({ ...f, reason: f.reason[L] })),
 						open: s.open.map((o) => ({ ...o, reason: o.reason[L] }))
+					})),
+					routing: routing.map((s) => ({
+						...s,
+						fields: s.fields.map((f) => ({ ...f, reason: f.reason[L] })),
+						open: s.open.map((o) => ({ ...o, reason: o.reason[L] })),
+						hints: s.hints.map((h) => h[L])
 					})),
 					warnings: warnings.map((w) => w[L]),
 					written: update && { config: resolve(options.config), added: update.added, kept: update.kept.map((k) => k[L]), remaining }
@@ -89,11 +106,15 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		return ok ? EXIT.ok : EXIT.dataErrors;
 	}
 
-	for (const { profile, guess } of inspected) printFile(profile, guess, L);
-	for (const suggestion of suggestions) printSuggestion(suggestion, L);
+	for (const { profile, guess, role } of inspected) printFile(profile, guess, role, L);
+	for (const suggestion of suggestions) printSuggestion(suggestion, `layers.${suggestion.layer}.fields`, L);
+	for (const suggestion of routing) {
+		if (suggestion.role !== 'outdoor') printSuggestion(suggestion, `routing.sources.${suggestion.role}.fields`, L);
+		for (const hint of suggestion.hints) print(`! ${relative(process.cwd(), suggestion.file) || suggestion.file}: ${hint[L]}\n`);
+	}
 	for (const warning of warnings) print(`! ${warning[L]}\n`);
 	if (!update) {
-		if (suggestions.length) print(t(L, '核对后加 --write 写进配置（只补空缺，不改已有的映射）。', 'Check the draft, then add --write to put it in the config (it only fills gaps).'));
+		if (suggestions.length || routing.length) print(t(L, '核对后加 --write 写进配置（只补空缺，不改已有的映射）。', 'Check the draft, then add --write to put it in the config (it only fills gaps).'));
 	} else {
 		print('');
 		for (const { path, value } of update.added) print(`  + ${path}: ${JSON.stringify(value)}`);
@@ -111,7 +132,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 	return ok ? EXIT.ok : EXIT.dataErrors;
 }
 
-async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[]): Promise<{ update: ConfigUpdate; remaining: string[] }> {
+async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[], routing: RoutingSuggestion[]): Promise<{ update: ConfigUpdate; remaining: string[] }> {
 	const path = resolve(options.config);
 	const baseDir = dirname(path);
 	let raw: Record<string, any>;
@@ -128,7 +149,7 @@ async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[
 		const text = file.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (whole, name: string) => vars[name] ?? whole);
 		return isAbsolute(text) ? resolve(text) : resolve(baseDir, text);
 	};
-	const update = planUpdate(raw, merged, baseDir, suggestions, resolveInput);
+	const update = planUpdate(raw, merged, baseDir, suggestions, resolveInput, routing);
 	if (update.added.length) await writeFile(path, formatLike(await readFile(path, 'utf8'), update.config));
 	try {
 		await resolveConfig(update.config, baseDir, { vars: options.vars });
@@ -139,16 +160,18 @@ async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[
 	}
 }
 
-function printFile(profile: FileProfile, guess: LayerGuess, L: CommonOptions['lang']): void {
+function printFile(profile: FileProfile, guess: LayerGuess, role: RoleGuess | null, L: CommonOptions['lang']): void {
 	const total = profile.features.length;
 	print(relative(process.cwd(), profile.file) || profile.file);
 	const types = Object.entries(profile.geometryTypes).map(([type, n]) => `${type} ${n}`).join(', ');
-	print(`  ${t(L, `${total} 个要素`, `${total} features`)}${types ? `: ${types}` : ''}`);
+	if (profile.snapshot) print(`  ${t(L, `${profile.snapshot.ways} 条道路，${profile.snapshot.entrances} 个入口`, `${profile.snapshot.ways} ways, ${profile.snapshot.entrances} entrances`)}`);
+	else print(`  ${t(L, `${total} 个要素`, `${total} features`)}${types ? `: ${types}` : ''}`);
 	const b = profile.bounds;
 	if (b) print(`  ${t(L, '范围', 'Extent')}: ${b.south}, ${b.west} – ${b.north}, ${b.east}`);
 	for (const problem of profile.problems) print(`  ✗ ${problem[L]}`);
 	for (const hint of profile.hints) print(`  ! ${hint[L]}`);
-	if (!profile.problems.length) print(`  ${t(L, '图层', 'Layer')}: ${guess.layer ?? t(L, '不加入显示图层', 'not a display layer')} (${guess.reason[L]})`);
+	if (role && !profile.problems.length) print(`  ${t(L, '路线数据', 'Routing data')}: ${role.role} (${role.reason[L]})`);
+	else if (!profile.problems.length) print(`  ${t(L, '图层', 'Layer')}: ${guess.layer ?? t(L, '不加入显示图层', 'not a display layer')} (${guess.reason[L]})`);
 	if (profile.fields.length) {
 		const width = Math.min(32, Math.max(...profile.fields.map((f) => f.name.length)));
 		print(`  ${t(L, '字段（非空比例，不同值，类型，示例）', 'Fields (filled, distinct, type, examples)')}:`);
@@ -161,8 +184,9 @@ function printFile(profile: FileProfile, guess: LayerGuess, L: CommonOptions['la
 	print('');
 }
 
-function printSuggestion(suggestion: LayerSuggestion, L: CommonOptions['lang']): void {
-	print(t(L, `映射草稿 layers.${suggestion.layer}.fields：`, `Draft mapping, layers.${suggestion.layer}.fields:`));
+function printSuggestion(suggestion: Pick<RoutingSuggestion, 'open' | 'fields'>, path: string, L: CommonOptions['lang']): void {
+	if (!suggestion.fields.length && !suggestion.open.length) return;
+	print(t(L, `映射草稿 ${path}：`, `Draft mapping, ${path}:`));
 	for (const { target, expression, reason, uncovered } of suggestion.fields) {
 		print(`  ${target.padEnd(13)} ${JSON.stringify(expression)}`);
 		const gap = uncovered ? t(L, `；${uncovered} 个要素没有值`, `; ${uncovered} features have no value`) : '';

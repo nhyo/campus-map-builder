@@ -12,7 +12,13 @@ import { buildDisplayData } from '../../src/display/build.ts';
 import { buildRoutingData, writeRoutingData } from '../../src/routing/build.ts';
 import { PROJECT_RULES, PROJECT_RULE_NAMES } from '../../src/routing/settings.ts';
 import { validateDataset } from '../../src/validate/dataset.ts';
+import { IssueList } from '../../src/report/issues.ts';
+import { checkNavigability, navigabilityIssues } from '../../src/validate/navigability.ts';
 import { writeDisplayData } from '../../src/display/write.ts';
+import { footprintsFromDisplay } from '../../src/routing/sources.ts';
+import { loadRouteGraph } from 'umn-campus-map/routing/core';
+// @ts-expect-error The site template is plain JavaScript.
+import { planRoute } from '../../templates/site/src/lib/route.js';
 
 let dir: string;
 before(async () => {
@@ -357,5 +363,102 @@ describe('OpenStreetMap snapshot', () => {
 		assert.equal(files.manifest.files.outdoorNetwork, 'outdoor-network.json');
 		assert.equal(files.outdoorNetwork.edges.length, 2, 'the way is cut at the vertex the entrance joins');
 		assert.match(files.manifest.outdoorSource.license, /ODbL/);
+	});
+});
+
+describe('outdoor routes without indoor lines', () => {
+	const buildings = [square({ B: 'A', name: 'Alpha Hall' }, [0, 0], 20), square({ B: 'C', name: 'Cedar Hall' }, [60, 0], 20)];
+	const far = square({ B: 'Z', name: 'Far Barn' }, [0, 900], 20);
+	const path = { type: 'Feature', geometry: { type: 'LineString', coordinates: [SOUTH(-10, -10), SOUTH(10, -10), SOUTH(70, -10), SOUTH(100, -10), SOUTH(910, -10)] }, properties: { highway: 'footway' } };
+	const config = async (features: object[], routing: Record<string, unknown> = {}) => ({
+		network: { name: 'Test Campus' },
+		inputs: { buildings: [{ file: await file(fc(features)) }] },
+		fields: { buildingId: 'B', floor: { const: 'unspecified' }, buildingName: 'name' },
+		routing: { outdoor: { source: 'geojson', file: await file(fc([path])) }, ...routing }
+	});
+	const run = async (raw: object) => {
+		const loaded = await resolveConfig(raw, dir);
+		const display = await buildDisplayData(loaded);
+		return { display, result: await buildRoutingData(loaded, display, '2026-01-01T00:00:00.000Z') };
+	};
+	/** The files as the site loads them. */
+	const graphOf = async (result: Awaited<ReturnType<typeof run>>['result']) => {
+		const out = join(dir, `graph${n++}`);
+		await writeRoutingData(out, result.files);
+		const { files } = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
+		const read = (name: string) => `data:application/json,${encodeURIComponent(readFileSync(join(out, name), 'utf8'))}`;
+		const sources = Object.fromEntries([['manifest', read('manifest.json')], ...Object.entries(files).map(([key, name]) => [key, read(name as string)])]);
+		return loadRouteGraph({ sources });
+	};
+
+	it('uses the outlines and names of the buildings layer, and passes the checks', async () => {
+		const { display, result } = await run(await config(buildings));
+		const files = result.files as Record<string, any>;
+		assert.deepEqual(files.buildings.map((b: any) => [b.id, b.name]), [['A', 'Alpha Hall'], ['C', 'Cedar Hall']]);
+		assert.deepEqual(result.issues.items, []);
+		assert.deepEqual(files.manifest.sources.map((s: any) => s.featureCount), [2]);
+		const out = join(dir, `set${n++}`);
+		await writeDisplayData(join(out, 'display'), display.collections);
+		await writeRoutingData(join(out, 'routing'), result.files);
+		const check = await validateDataset({ displayDir: join(out, 'display'), routingDir: join(out, 'routing') }, { bounds: { south: -34, west: 151, north: -33.8, east: 151.4 } });
+		assert.deepEqual(check.issues.items.filter((i) => i.severity === 'error'), []);
+	});
+
+	it('plans a route the site shows as an outdoor route', async () => {
+		const graph = await graphOf((await run(await config([buildings[0]!, square({ B: 'C', name: 'Cedar Hall' }, [900, 0], 20)]))).result);
+		const request = { origin: { buildingId: 'A' }, destination: { buildingId: 'C' }, accessible: false, allowUnknownAccessibility: true };
+		const { route, valid } = await planRoute(graph, { ...request, outdoorOnly: true });
+		assert.equal(route.status, 'success');
+		assert.equal(valid, true);
+		assert.equal(route.routeStrategy, 'outdoor-only');
+		assert.ok(route.distanceMeters > 850 && route.distanceMeters < 950, String(route.distanceMeters));
+		assert.ok(!route.warnings.some((w: any) => w.code === 'no-gopher-way'));
+		assert.equal((await planRoute(graph, request)).route.routeStrategy, 'full-external-fallback');
+	});
+
+	it('names the buildings no path comes near; with none left it is an error', async () => {
+		const some = (await run(await config([...buildings, far]))).result.issues.items;
+		assert.deepEqual(some.map((i) => [i.code, i.severity, i.params!.samples]), [['building-not-routable', 'warning', ['Far Barn']]]);
+		const none = (await run(await config([far]))).result.issues.items;
+		assert.deepEqual(none.map((i) => [i.code, i.severity]), [['building-not-routable', 'error']]);
+	});
+
+	it('counts the buildings that connect and names those that do not', async () => {
+		const check = async (outdoor: object[], list = [...buildings, far]) => {
+			const raw = await config(list);
+			raw.routing.outdoor = { source: 'geojson', file: await file(fc(outdoor)) };
+			const { result } = await run(raw);
+			return checkNavigability(await graphOf(result));
+		};
+		const island = (y: number) => ({ ...path, geometry: { type: 'LineString', coordinates: [SOUTH(-10, y), SOUTH(30, y)] } });
+
+		const cut = await check([path, island(890)]);
+		assert.deepEqual([cut.buildings, cut.connected, cut.cutOff, cut.noPath], [3, 2, [{ id: 'Z', name: 'Far Barn' }], []]);
+		assert.deepEqual([cut.sampled, cut.failed], [2, []]);
+		const issues = new IssueList();
+		navigabilityIssues(cut, issues);
+		assert.deepEqual(issues.items.map((i) => [i.code, i.severity, i.params!.cutOff]), [['building-cut-off', 'warning', ['Far Barn (Z)']]]);
+
+		const joined = await check([path, { ...path, geometry: { type: 'LineString', coordinates: [SOUTH(-10, -10), SOUTH(-10, 890), SOUTH(30, 890)] } }]);
+		assert.deepEqual([joined.connected, joined.cutOff, joined.sampled, joined.failed], [3, [], 6, []]);
+		const quiet = new IssueList();
+		navigabilityIssues(joined, quiet);
+		assert.deepEqual(quiet.items, []);
+	});
+
+	it('converts shifted outlines once, like the map', async () => {
+		const raw = await config(buildings);
+		const at = grid(120.03, 30.22);
+		const shifted = { ...raw, inputs: { buildings: [{ file: await file(fc([square({ B: 'A', name: 'Alpha' }, [0, 0], 20, at)])), crs: 'GCJ-02' }] } };
+		const loaded = await resolveConfig(shifted, dir);
+		const display = await buildDisplayData(loaded);
+		const { records } = footprintsFromDisplay(loaded, display.collections.buildings.features, '2026-01-01T00:00:00.000Z');
+		assert.deepEqual(records[0]!.geometry, display.collections.buildings.features[0]!.geometry);
+	});
+
+	it('still needs both outlines and paths', async () => {
+		const raw = await config(buildings);
+		await assert.rejects(resolveConfig({ ...raw, routing: {} }, dir), /routing\.outdoor/);
+		await assert.rejects(resolveConfig({ ...raw, routing: { outdoor: { source: 'none' } } }, dir), /routing\.outdoor/);
 	});
 });

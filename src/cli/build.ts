@@ -12,6 +12,7 @@ import { issueText } from '../report/issues.ts';
 import { renderJson, writeReport } from '../report/write.ts';
 import { buildRoutingData, writeRoutingData } from '../routing/build.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
+import { navigabilityLine, navigabilitySection, type Navigability } from '../validate/navigability.ts';
 import { BUILD_FORMAT, hashFiles, listArtifactFiles, logicalPath, portableSiblingIndex, type FileHash } from './artifacts.ts';
 import { EXIT, print, t, versions, type CommonOptions } from './common.ts';
 
@@ -54,6 +55,8 @@ export interface BuildInfo {
 	displayBounds: Bounds | null;
 	display: Record<string, { file: string; features: number }>;
 	routing: boolean;
+	/** Whether routes between the buildings can be planned; null when that was not checked. */
+	navigability: Navigability | null;
 }
 
 export const BUILD_INFO_FILE = 'build.json';
@@ -94,11 +97,13 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 				result.dataBounds = merged.toBounds();
 				result.bounds = result.dataBounds && expandBounds(result.dataBounds, loaded.config.boundsMarginMeters ?? DEFAULT_BOUNDS_MARGIN_METERS);
 			}
-			routingCheck = await validateDataset(locateDataset(stagingDir), { bounds: result.bounds });
-			for (const issue of routingCheck.issues.items) if (!issue.layer) result.issues.add(issue);
+			routingCheck = await validateDataset(locateDataset(stagingDir), { bounds: result.bounds, navigability: !result.issues.hasErrors });
+			// Display layers were checked while they were built.
+			for (const issue of routingCheck.issues.items) if (!LAYERS.includes(issue.layer as never)) result.issues.add(issue);
 		} else {
 			await rm(routingDir, { recursive: true, force: true });
 		}
+		const navigability = routingCheck?.routing.navigability ?? null;
 		const { builder, library } = versions();
 		const input = await inputMetadata(loaded);
 		const validation = {
@@ -146,7 +151,8 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 			]
 		}
 	];
-		if (routingCounts) sections.push(routingSection(routingCounts, rel(routingDir)));
+		if (routingCounts) sections.push(routingSection(routingCounts, rel(join(loaded.outputDir, 'data', 'routing'))));
+		if (navigability) sections.push(navigabilitySection(navigability));
 		const reportInput = {
 			title: { 'zh-CN': '数据集报告', en: 'Data set report' },
 			generatedAt,
@@ -180,7 +186,8 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 			display: Object.fromEntries(
 				LAYERS.map((layer) => [layer, { file: `data/display/${LAYER_FILES[layer]}`, features: result.collections[layer].features.length }])
 			),
-			routing: routingCounts !== null
+			routing: routingCounts !== null,
+			navigability
 		};
 		await mkdir(stagingDir, { recursive: true });
 		await writeFile(join(stagingDir, BUILD_INFO_FILE), `${JSON.stringify(info, null, '\t')}\n`);
@@ -202,6 +209,7 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 				output: info.output,
 				files: publishedFiles,
 				validation,
+				navigability,
 				report: finalReport,
 				...(renderJson(reportInput) as object)
 			}, null, 2));
@@ -212,6 +220,10 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 				if (s.files) print(`${layer.padEnd(15)} ${String(s.output).padStart(6)} ${t(L, '个要素', 'features')}${s.skipped ? t(L, `（跳过 ${s.skipped}）`, ` (${s.skipped} skipped)`) : ''}`);
 			}
 			print(t(L, `错误 ${result.issues.count('error')}，警告 ${result.issues.count('warning')}，提示 ${result.issues.count('info')}`, `${result.issues.count('error')} errors, ${result.issues.count('warning')} warnings, ${result.issues.count('info')} notes`));
+			if (navigability) {
+				print(navigabilityLine(navigability)[L]);
+				for (const issue of result.issues.items.filter(({ code }) => code === 'building-cut-off' || code === 'route-sample-failed')) print(`! ${issueText(issue, L).message}`);
+			}
 			if (loaded.heldNames.length) print(t(L, `! ${loaded.heldNames.length} 个楼名依据不足，没有写进地图，见报告`, `! ${loaded.heldNames.length} building names lack support and are not on the map; see the report`));
 			const failures = result.issues.items.filter((issue) => issue.severity === 'error' && !issue.autoFixed);
 			// A misspelt field name is the cause of the errors that follow from it: show it first.
@@ -295,8 +307,8 @@ function routingSection(counts: Record<string, any>, dir: string): ReportSection
 		notes: [
 			{ 'zh-CN': `目录：${dir}`, en: `Folder: ${dir}` },
 			{
-				'zh-CN': `线段 ${counts.segments}，可作起终点的建筑 ${counts.routingBuildings}，室外路 ${counts.outdoorEdges} 条边，连通部分 ${counts.networkComponents}（室内 ${counts.indoorNetworkComponents}）`,
-				en: `${counts.segments} segments, ${counts.routingBuildings} buildings for route ends, ${counts.outdoorEdges} outdoor edges, ${counts.networkComponents} connected parts (${counts.indoorNetworkComponents} indoors)`
+				'zh-CN': `线段 ${counts.segments}，可作起终点的建筑 ${counts.routingBuildings}，室外路 ${counts.outdoorEdges} 条边${counts.segments ? `，连通部分 ${counts.networkComponents}（室内 ${counts.indoorNetworkComponents}）` : '；没有室内通道线，只能规划室外路线'}`,
+				en: `${counts.segments} segments, ${counts.routingBuildings} buildings for route ends, ${counts.outdoorEdges} outdoor edges${counts.segments ? `, ${counts.networkComponents} connected parts (${counts.indoorNetworkComponents} indoors)` : '; no indoor lines, so routes run outdoors only'}`
 			},
 			{
 				'zh-CN': `需要人工确认的项目：占位楼层转换 ${counts.placeholderTransitions ?? 0} 个，见 manifest.json 的 needsManualReview`,

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // campus-map-builder command line.
 //
+//   create    all steps at once: from a folder of data to a site
 //   init      write a starter config
 //   inspect   show the fields of GeoJSON files and draft their mapping
 //   fetch     download the configured sources
@@ -13,12 +14,13 @@
 // Exit codes: 0 ok, 1 the data has errors, 2 configuration or usage error, 3 internal error.
 
 import { parseArgs } from 'node:util';
-import { ConfigError } from '../config/load.ts';
+import { CONFIG_FILE_NAME, ConfigError } from '../config/load.ts';
 import { runBuild } from './build.ts';
 import { runSite } from './site.ts';
 import { runValidate } from './validate.ts';
 import { runFetchCommand } from './fetch.ts';
 import { runCompare } from './compare.ts';
+import { runCreate } from './create.ts';
 import { runInit } from './init.ts';
 import { runInspect } from './inspect.ts';
 import { runNames } from './names.ts';
@@ -30,6 +32,7 @@ const USAGE: Bilingual = both(
 	`campus-map-builder <命令> [选项]
 
 命令：
+  create <文件夹>       一步完成：识别文件夹里的数据，生成数据和网站（--name）
   init [目录]           新建 campus-map.config.json（--preset、--name）
   inspect <文件...>     查看 GeoJSON 的字段并起草映射（--layer、--write）
   fetch                 抓取配置 fetch 一节列出的数据源
@@ -47,9 +50,12 @@ const USAGE: Bilingual = both(
   -h, --help            显示本说明
 
 各命令的选项：
+  create    --name <名称>          网络名称和网站标题
+            --no-build             只生成网站项目，不运行 npm
   init      --preset <名称>        以内置预设为基础，例如 umn
             --name <名称>          网络名称（默认用文件夹名）
-  inspect   --layer <图层>         指定图层：buildings、hallways、routes、differentLevel
+  inspect   --layer <图层>         指定图层：buildings、hallways、routes、differentLevel，
+                                   或路线数据：outdoor、entrances、elevators、stairs
             --write                把草稿写进配置（只补空缺）
   fetch     --out <目录>           输出目录（默认配置旁边的 sources/）
             --only a,b             只抓这些数据源
@@ -69,6 +75,7 @@ const USAGE: Bilingual = both(
 	`campus-map-builder <command> [options]
 
 Commands:
+  create <folder>       All steps at once: recognise the data in a folder, build the data and the site (--name)
   init [dir]            Create campus-map.config.json (--preset, --name)
   inspect <file...>     Show the fields of GeoJSON files and draft their mapping (--layer, --write)
   fetch                 Download the sources in the config's fetch section
@@ -86,9 +93,12 @@ Common options:
   -h, --help            Show this help
 
 Options per command:
+  create    --name <name>          Network name and site title
+            --no-build             Only generate the site project; do not run npm
   init      --preset <name>        Start from a built-in preset, for example umn
             --name <name>          Network name (default: the folder name)
-  inspect   --layer <layer>        Layer of the files: buildings, hallways, routes, differentLevel
+  inspect   --layer <layer>        Layer of the files: buildings, hallways, routes, differentLevel,
+                                   or routing data: outdoor, entrances, elevators, stairs
             --write                Add the draft to the config (only fills gaps)
   fetch     --out <dir>            Output folder (default: sources/ next to the config)
             --only a,b             Only these sources
@@ -107,7 +117,7 @@ Exit codes: 0 ok, 1 the data has errors, 2 configuration or usage error, 3 inter
 `
 );
 
-const COMMANDS = ['init', 'inspect', 'fetch', 'names', 'build', 'validate', 'site', 'compare'];
+const COMMANDS = ['create', 'init', 'inspect', 'fetch', 'names', 'build', 'validate', 'site', 'compare'];
 
 function parseVars(values: string[] | undefined): Record<string, string> {
 	const vars: Record<string, string> = {};
@@ -124,7 +134,7 @@ async function main(argv: string[]): Promise<number> {
 		args: argv,
 		allowPositionals: true,
 		options: {
-			config: { type: 'string', default: 'campus-map.config.json' },
+			config: { type: 'string', default: CONFIG_FILE_NAME },
 			var: { type: 'string', multiple: true },
 			lang: { type: 'string', default: 'zh-CN' },
 			json: { type: 'boolean', default: false },
@@ -141,6 +151,7 @@ async function main(argv: string[]): Promise<number> {
 			seed: { type: 'string' },
 			'dry-run': { type: 'boolean', default: false },
 			build: { type: 'boolean', default: false },
+			'no-build': { type: 'boolean', default: false },
 			'display-only': { type: 'boolean', default: false },
 			help: { type: 'boolean', short: 'h', default: false }
 		}
@@ -158,6 +169,9 @@ async function main(argv: string[]): Promise<number> {
 		json: values.json
 	};
 	switch (command) {
+		case 'create':
+			if (values.config !== CONFIG_FILE_NAME) throw new UsageError(both('create 不用 --config：配置放在数据文件夹里', 'create takes no --config: the config is kept in the data folder'));
+			return runCreate(common, positionals[1], { name: values.name, siteBuild: !values['no-build'] });
 		case 'init':
 			return runInit(common, positionals[1], { preset: values.preset, name: values.name });
 		case 'inspect':

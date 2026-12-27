@@ -262,6 +262,8 @@
 ```
 
 - `sources` 每一种都是可选的：`elevators`、`accessibleElevators`、`floorNameChanges`、`notAccessible`、`stairs`、`entrances`、`routeConnections`、`footprints`、`closures`、`infoLabels`、`wayfinding`、`structures`。数据越多，规则需要猜的越少。
+- 没有室内通道线（`inputs.routes`、`inputs.differentLevel`）时，只要有 `inputs.buildings` 和 `outdoor`，就生成楼与楼之间的室外路线。
+- `sources.footprints` 不写时，用 `inputs.buildings` 的建筑轮廓和名称。
 - `sources.<类型>.objectId` 指定要素编号，默认用 `OBJECTID`，没有时用在文件中的位置。
 - `outdoor.source`：`none`、`osm-snapshot`（`fetch` 写出的 OSM 快照）或 `geojson`（自己的线，交点处要共用坐标）。
 - `segments.fields` 读取线要素的 `createdAt`、`updatedAt`、`environment`、`siteBuildingFloor`。
@@ -416,6 +418,6 @@ OSM 已有的名称也可能过时或写错。把学校公布的楼名单写进 
 | `bounds` | `"auto"` | 地图可移动的范围，`null` 表示不限 |
 | `center` | `"auto"` | `[纬度, 经度]` |
 | `initialZoom`、`minZoom`、`maxZoom` | 16、14、22 | 缩放级别 |
-| `controls` | 全部 `true` | `legend`、`zoom`、`modeToggle`、`modeBadge` |
+| `controls` | `true` | `legend`、`zoom`、`modeToggle`、`modeBadge`。没有室内图层时，`legend` 和 `modeBadge` 默认为 `false` |
 | `startInNetworkMode` | `true` | 打开时显示网络图层 |
 | `libraryVersion` | 构建时的版本 | 网站安装的 umn-campus-map 版本 |

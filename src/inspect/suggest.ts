@@ -28,14 +28,14 @@ export interface LayerSuggestion {
 	open: { target: TargetField; reason: Bilingual }[];
 }
 
-const plain = (name: string): string => name.toLowerCase().replace(/[\s_:.-]/g, '');
+export const plain = (name: string): string => name.toLowerCase().replace(/[\s_:.-]/g, '');
 
 const HALLWAY = /hall|corridor|circulation|走廊|通道/i;
 const OTHER_LEVEL = /different.?level|level.?change|stair|ramp|换层|跨层|楼梯|坡道/i;
 
-const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
-const ROW_ID = ['featureid', 'segmentid', 'routeid', 'edgeid', 'lineid', 'osmid', 'globalid', 'objectid', 'id', 'fid', 'code', '编号'];
-const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
+export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
+export const ROW_ID = ['featureid', 'segmentid', 'routeid', 'edgeid', 'lineid', 'osmid', 'globalid', 'objectid', 'id', 'fid', 'code', '编号'];
+export const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
 const BUILDING_NAME = ['buildingname', 'bldgname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
 
 export function guessLayer(profile: FileProfile): LayerGuess {
@@ -50,8 +50,8 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 		return {
 			layer: null,
 			reason: both(
-				'是点数据：显示图层只收面和线。入口、电梯、楼梯等点可以手工写进 routing.sources',
-				'points: the display layers take areas and lines only. Entrances, elevators or stairs can be added to routing.sources by hand'
+				'是点数据，看不出是什么：显示图层只收面和线。是入口、电梯或楼梯时用 --layer entrances、elevators 或 stairs 指定',
+				'points of an unknown kind: the display layers take areas and lines only. For entrances, elevators or stairs, say so with --layer entrances, elevators or stairs'
 			)
 		};
 	}
@@ -65,8 +65,8 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 		return {
 			layer: null,
 			reason: both(
-				'是 OpenStreetMap 道路（有 highway 字段）：属于室外路网，不是室内通道线。有室内网络时可以写进 routing.outdoor（source: "geojson"）',
-				'OpenStreetMap ways (they have a highway field): an outdoor network, not indoor lines. With an indoor network, use it in routing.outdoor (source: "geojson")'
+				'是 OpenStreetMap 道路（有 highway 字段）：属于室外路网，不是室内通道线。规划路线时写进 routing.outdoor（source: "geojson"）',
+				'OpenStreetMap ways (they have a highway field): an outdoor network, not indoor lines. For routes, use it in routing.outdoor (source: "geojson")'
 			)
 		};
 	}
@@ -78,7 +78,7 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 const isScalar = (field: FieldProfile) => field.filled > 0 && !field.types.includes('object') && !field.types.includes('array');
 
 /** Fields whose name is in the list, in the order of the list. */
-function byName(fields: FieldProfile[], names: string[]): FieldProfile[] {
+export function byName(fields: FieldProfile[], names: string[]): FieldProfile[] {
 	return names.flatMap((name) => fields.filter((field) => isScalar(field) && plain(field.name) === name));
 }
 
@@ -209,8 +209,14 @@ export function suggestFields(layer: LayerName, profiles: FileProfile[]): LayerS
 	return result;
 }
 
+/** A draft that may map `buildingId`; `layer` is how warnings name it. */
+export interface IdSource {
+	layer: string;
+	fields: { target: string; expression: ExpressionInput }[];
+}
+
 /** Building ids a layer's draft gives; null when it has no buildingId. */
-function draftIds(suggestion: LayerSuggestion, features: Feature[]): Set<string> | null {
+function draftIds(suggestion: IdSource, features: Feature[]): Set<string> | null {
 	const field = suggestion.fields.find((f) => f.target === 'buildingId');
 	if (!field) return null;
 	const expression = checkExpression(field.expression, 'buildingId');
@@ -223,7 +229,7 @@ function draftIds(suggestion: LayerSuggestion, features: Feature[]): Set<string>
 }
 
 /** Layers are linked by building id: warns when two drafts have (almost) no id in common. */
-export function checkSharedIds(layers: { suggestion: LayerSuggestion; features: Feature[] }[]): Bilingual[] {
+export function checkSharedIds(layers: { suggestion: IdSource; features: Feature[] }[]): Bilingual[] {
 	const warnings: Bilingual[] = [];
 	const withIds = layers.flatMap(({ suggestion, features }) => {
 		const ids = draftIds(suggestion, features);

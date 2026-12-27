@@ -36,7 +36,32 @@ npm link
 
 至少要有 `buildings` 或 `routes`。文件必须是 GeoJSON FeatureCollection，坐标为 WGS 84 `[经度, 纬度]`。其他格式可以先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp` 转换。高德、腾讯、百度的坐标不用自己转换，见[配置参考](configuration.md#高德腾讯百度的坐标)。
 
-只有建筑轮廓时可以做展示地图，不能做路线。路线数据由 `routes` 或 `differentLevel` 的线生成，室外步道不能代替它们。没有这种数据时，见[画室内通道线](indoor-lines.md)。
+能规划哪种路线，取决于有哪些数据：
+
+| 数据 | 结果 |
+|---|---|
+| 只有建筑轮廓 | 展示地图，没有路线 |
+| 建筑轮廓和室外道路 | 楼与楼之间的室外步行路线 |
+| 再加室内通道线（`routes`、`differentLevel`） | 室内路线、换层，以及室内外结合的路线 |
+
+室外道路、入口、电梯和楼梯不是显示图层，`inspect` 会把它们写进 `routing`，见第 4 步。没有室内通道线时，见[画室内通道线](indoor-lines.md)。
+
+## 一条命令完成
+
+把文件放进一个文件夹（可以有子文件夹），例如 `my-campus/raw/`，然后运行：
+
+```powershell
+campus-map-builder create my-campus --name "我的校区"
+npm run preview --prefix my-campus/out/site
+```
+
+`create` 列出每个文件用作什么，生成数据、报告和网站。请核对这份清单：所有的面都当作建筑（文件名像走廊的除外），校园边界、草坪这类文件不要放进来；认错的文件要在配置里改。
+
+- 文件有错，或有字段判断不了时，它会停下说明。修正后运行同一条命令。
+- 加了新文件也运行同一条命令，已有的配置和映射不会改动。
+- 第一次构建网站要联网安装依赖。
+
+下面第 3 到第 6 步是同样过程的分步做法，需要细调时再看。
 
 ## 3. 新建配置
 
@@ -60,8 +85,10 @@ campus-map-builder inspect raw/buildings.geojson --write
 ```
 
 - 有几个图层时把文件一次给全（`inspect raw/buildings.geojson raw/corridors.geojson`），这样能检查各层的建筑编号是否一致。
+- 路线数据也一起给：`inspect raw/buildings.geojson raw/paths.geojson raw/entrances.geojson --write`。室外道路、入口、电梯和楼梯由文件名或 OpenStreetMap 字段认出，写进 `routing`；只有室内通道线时写入 `"routing": {}`。
+- 暂时用不上的文件不会写入，并说明原因，例如没有室内通道线时的电梯。
 - `--write` 只补空缺，不改已有的映射。
-- 图层猜错时加 `--layer routes` 指定。
+- 猜错时加 `--layer` 指定，一次给一种文件：四个图层名，或 `outdoor`、`entrances`、`elevators`、`stairs`。
 - 草稿只是猜测。没有把握的字段会留空，请按[配置参考](configuration.md)手工填写。
 
 ### 没有数据时：从 OpenStreetMap 抓取
@@ -81,12 +108,14 @@ campus-map-builder inspect raw/buildings.geojson --write
 ```
 
 ```powershell
-campus-map-builder fetch --only osm-buildings,osm-places
-campus-map-builder inspect sources/osm/buildings.geojson --write
+campus-map-builder fetch
+campus-map-builder inspect sources/osm/buildings.geojson sources/osm/ways.json --write
 campus-map-builder names --write
 ```
 
 `names` 整理没有名称的建筑，并把仍要查证的列进 `sources/names-pending.json`，见[配置参考](configuration.md#没有名称的建筑)。
+
+`fetch` 还会把道路和入口存进 `sources/osm/ways.json`，做路线时要用。
 
 然后直接到第 5 步。数据是否齐全因学校而异，公开时必须署名“© OpenStreetMap contributors”。
 
@@ -99,7 +128,19 @@ campus-map-builder validate
 
 结果在 `out/`。打开 `out/report.md`，处理其中的错误，看一遍警告。有错误时不会写出新数据，原有的输出保持不变。
 
-需要路线时，在配置里加一节 `"routing": {}` 再运行 `build`，默认规则见[规则说明](rules.md)。
+有路线数据时，报告的“导航检查”一节写明多少栋建筑互相走得通，并列出走不通或只能到一部分建筑的。多半是附近缺一段路，或自己画的路在路口没有共用坐标点。检查不要求无障碍；路线是否符合实际，仍要抽几条走一遍。
+
+配置里有 `routing` 一节时，`build` 同时生成路线数据。`inspect --write` 已经写好，例如：
+
+```json
+{
+  "routing": {
+    "outdoor": { "source": "osm-snapshot", "file": "sources/osm/ways.json" }
+  }
+}
+```
+
+自己的道路文件是 `{ "source": "geojson", "file": "raw/paths.geojson" }`，线在路口要共用坐标点。只要地图时删掉这一节。建筑没有标出入口时，用轮廓离道路最近的一点代替。默认规则见[规则说明](rules.md)。
 
 ## 6. 生成网站
 

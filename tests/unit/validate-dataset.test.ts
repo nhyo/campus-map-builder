@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { TWIN_CITIES_BOUNDS } from 'umn-campus-map/routing/core';
+import { SAMPLE_ROUTES } from '../../src/validate/navigability.ts';
 import { locateDataset, validateDataset } from '../../src/validate/dataset.ts';
 
 const displayDir = dirname(fileURLToPath(import.meta.resolve('umn-campus-map/data/gopher-way/routes.geojson')));
@@ -20,6 +21,19 @@ describe('validateDataset on the library data', () => {
 		assert.equal(result.routing.checked, true);
 		assert.equal(result.routing.networkName, 'Gopher Way');
 		assert.equal(result.segmentIds.length, 121 + 27);
+		assert.equal(result.routing.navigability, undefined);
+	});
+	it('plans routes between the buildings when asked', async () => {
+		const { routing, issues } = await validateDataset({ displayDir, routingDir }, { bounds: TWIN_CITIES_BOUNDS, navigability: true });
+		const nav = routing.navigability!;
+		const lost = nav.limited.length + nav.cutOff.length + nav.noPath.length;
+		assert.ok(nav.buildings > 250);
+		assert.equal(nav.connected + lost + nav.noEntrance.length, nav.buildings);
+		// Its own exits lead to a short path: near buildings only, though the graph as a whole connects.
+		assert.ok(nav.limited.some(({ id }) => id === '02-371'), JSON.stringify(nav.limited));
+		assert.ok(lost < 15, `${lost} cut off`);
+		assert.deepEqual([nav.sampled, nav.failed], [SAMPLE_ROUTES, []]);
+		assert.equal(issues.items.some((i) => i.code === 'building-cut-off'), lost > 0);
 	});
 });
 

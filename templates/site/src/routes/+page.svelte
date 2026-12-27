@@ -96,7 +96,7 @@
 				{m.switchLanguage}
 			</button>
 		</header>
-		<p class="network">{m.network}{m.colon}<strong>{site.networkName}</strong></p>
+		{#if site.indoorLines}<p class="network">{m.network}{m.colon}<strong>{site.networkName}</strong></p>{/if}
 
 		{#if site.routing.enabled}
 			<div class="tabs" role="tablist">
@@ -106,7 +106,7 @@
 		{/if}
 
 		{#if tab === 'route'}
-			<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} {picker} bind:plannedRoute />
+			<RoutePanel {m} {locale} labels={resolveLabels(labels, site.networkName)} {index} allowUnknownAccessibility={site.routing.allowUnknownAccessibility} outdoorOnly={!site.indoorLines} {picker} bind:plannedRoute />
 		{:else if status === 'error'}
 			<p role="alert">{m.loadError}</p>
 		{:else if !index}

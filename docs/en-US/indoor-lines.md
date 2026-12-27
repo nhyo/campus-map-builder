@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/indoor-lines.md) | **English**
 
-Navigation needs lines for the indoor paths. Most schools publish none, so you draw them. Start with one or two connected buildings and go on once those work.
+Indoor navigation needs lines for the indoor paths (outdoor routes do not; see the [quick start](quick-start.md)). Most schools publish none, so you draw them. Start with one or two connected buildings and go on once those work.
 
 First make a map with buildings only, following the [quick start](quick-start.md): you need its outlines and building ids while drawing.
 

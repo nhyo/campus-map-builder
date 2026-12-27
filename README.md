@@ -25,7 +25,7 @@
 ## 文档
 
 - [快速开始](docs/zh-CN/quick-start.md)：从一份 GeoJSON 到可部署的网站。
-- [画室内通道线](docs/zh-CN/indoor-lines.md)：没有现成路线数据时，自己画出导航要用的线。
+- [画室内通道线](docs/zh-CN/indoor-lines.md)：没有现成数据时，自己画出室内导航要用的线。
 - [配置参考](docs/zh-CN/configuration.md)：`campus-map.config.json` 的全部选项和映射写法。
 - [路线规则](docs/zh-CN/rules.md)：规则开关、距离阈值和时间估计。
 - [部署](docs/zh-CN/deployment.md)：Vercel、Netlify、GitHub Pages。
@@ -42,14 +42,21 @@
 npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.8.0/campus-map-builder-0.8.0.tgz
 ```
 
-下面是在源码目录里的用法。安装后把 `npm run cli --` 换成 `campus-map-builder`。
+把建筑轮廓、道路等 GeoJSON 文件放进一个文件夹，一条命令生成网站：
+
+```powershell
+campus-map-builder create my-campus --name "我的校区"
+npm run preview --prefix my-campus/out/site
+```
+
+也可以分步运行。下面是在源码目录里的用法。安装后把 `npm run cli --` 换成 `campus-map-builder`。
 
 ```powershell
 npm install
 
 # 新建配置，查看数据字段并写入映射草稿
 npm run cli -- init . --name "我的校区"
-npm run cli -- inspect raw/buildings.geojson --write
+npm run cli -- inspect raw/buildings.geojson raw/paths.geojson --write
 
 # 抓取配置或 preset 中列出的原始数据（使用本地文件时跳过）
 npm run cli -- fetch --config campus-map.config.json --out sources
@@ -94,6 +101,14 @@ my-campus/
 
 ## 命令
 
+### `create`
+
+```text
+campus-map-builder create <文件夹> [--name 名称] [--no-build]
+```
+
+依次完成 `init`、`inspect --write`、`names --write`（只有 OSM 建筑时）、`build` 和 `site --build`。配置写在这个文件夹里，结果在它的 `out/`。列出每个文件用作什么、哪些没有用上。文件有错或映射不全时停下说明；修正后运行同一条命令，已有的配置不会被覆盖。`--no-build` 只生成网站项目，不运行 npm。
+
 ### `init`
 
 ```text
@@ -108,7 +123,7 @@ campus-map-builder init [dir] [--preset umn] [--name 名称]
 campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
 ```
 
-列出 GeoJSON 的字段、非空比例和示例值，猜测图层并起草映射，同时检查各图层的建筑编号是否一致。`--write` 把草稿写进配置，只补空缺，不改已有的映射。
+列出 GeoJSON 的字段、非空比例和示例值，猜测图层并起草映射，同时检查各图层的建筑编号是否一致。室外道路、入口、电梯和楼梯的文件会认作路线数据，写进 `routing`。`--write` 把草稿写进配置，只补空缺，不改已有的映射。
 
 ### `fetch`
 
@@ -132,7 +147,7 @@ campus-map-builder names [--write] [--config path]
 campus-map-builder build [--config path] [--display-only]
 ```
 
-从原始快照生成四个显示文件、路线数据、`build.json` 和报告。构建先在临时目录完成，校验通过后才发布到 `out/`；失败时保留已有的有效输出。`--display-only` 可以跳过路线数据构建。
+从原始快照生成四个显示文件、路线数据、`build.json` 和报告。构建先在临时目录完成，校验通过后才发布到 `out/`；失败时保留已有的有效输出。有路线数据时还会实际规划路线，在报告里写明多少栋建筑互相走得通、哪些走不通。`--display-only` 可以跳过路线数据构建。
 
 ### `validate`
 
@@ -140,7 +155,7 @@ campus-map-builder build [--config path] [--display-only]
 campus-map-builder validate [--config path] [--data dir] [--bounds south,west,north,east]
 ```
 
-检查显示数据和路线数据的 JSON Schema，并执行 `validateRouteData`。使用 `--data` 可以校验复制到其他位置的生成目录，不需要原始配置路径仍然存在。
+检查显示数据和路线数据的 JSON Schema，执行 `validateRouteData`，并检查建筑之间能否规划出路线。使用 `--data` 可以校验复制到其他位置的生成目录，不需要原始配置路径仍然存在。
 
 ### `compare`
 

@@ -5,6 +5,7 @@ import { loadConfig } from '../config/load.ts';
 import type { Bounds } from '../config/types.ts';
 import { both } from '../text.ts';
 import { renderJson, renderMarkdown } from '../report/write.ts';
+import { navigabilitySection } from '../validate/navigability.ts';
 import { locateDataset, validateDataset } from '../validate/dataset.ts';
 import { BUILD_INFO_FILE, type BuildInfo } from './build.ts';
 import { EXIT, UsageError, print, type CommonOptions } from './common.ts';
@@ -38,7 +39,8 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 		buildInfo = JSON.parse(await readFile(join(dir, BUILD_INFO_FILE), 'utf8')) as BuildInfo;
 	}
 
-	const result = await validateDataset(locateDataset(dir), { bounds });
+	const result = await validateDataset(locateDataset(dir), { bounds, navigability: true });
+	const { navigability } = result.routing;
 	const fmt = (b: Bounds | null) => (b ? `${b.south}, ${b.west} – ${b.north}, ${b.east}` : '—');
 	const input = {
 		title: { 'zh-CN': '数据集校验', en: 'Data set validation' },
@@ -61,7 +63,8 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 					},
 					{ 'zh-CN': `bounds：${fmt(result.bounds)}`, en: `Bounds: ${fmt(result.bounds)}` }
 				]
-			}
+			},
+			...(navigability ? [navigabilitySection(navigability)] : [])
 		]
 	};
 	if (options.json) {
@@ -74,6 +77,7 @@ export async function runValidate(options: CommonOptions, extra: { data?: string
 			output: buildInfo?.output ?? null,
 			files: buildInfo?.files ?? null,
 			validation: buildInfo?.validation ?? null,
+			navigability: navigability ?? null,
 			...(renderJson(input) as object)
 		}, null, 2));
 	} else print(renderMarkdown(input, options.lang));

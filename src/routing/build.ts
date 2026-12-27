@@ -31,7 +31,7 @@ import { connectOutdoor, joinGaps, loadOutdoor } from './outdoor.ts';
 import { ROUTING_FORMAT } from './format.ts';
 import { PROJECT_RULES, SOURCE_KINDS, manifestRules, routingSettings, type RoutingSettings } from './settings.ts';
 import { setReferenceLatitude } from './geometry.ts';
-import { readSources, type SourceLayerInfo } from './sources.ts';
+import { footprintsFromDisplay, readSources, type SourceLayerInfo, type SourceRecord } from './sources.ts';
 import { indexEntry, indexRetrievedAt } from '../fetch/source-index.ts';
 
 export const ROUTING_FILES = {
@@ -78,6 +78,11 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	const issues = new IssueList();
 	const settings = routingSettings(routing.config);
 	const { sources, layers } = await readSources(loaded, convertedAt, issues);
+	if (!routing.sources.footprints) {
+		const outlines = footprintsFromDisplay(loaded, display.collections.buildings.features, convertedAt);
+		sources.footprints = outlines.records;
+		layers.push(...outlines.layers);
+	}
 
 	const layerInfo = (layer: 'routes' | 'differentLevel') => {
 		const input = loaded.config.inputs[layer]?.[0];
@@ -129,6 +134,7 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	}
 	const outdoorResult = connectOutdoor(net, outdoor);
 	joinGaps(net, outdoorResult.outdoorEdges);
+	if (outdoor) reportUnreachable(sources.footprints, outdoorResult.routingBuildings, settings, issues);
 
 	// Records → files.
 	const allNodes = [...net.nodes.values()];
@@ -173,7 +179,7 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	const manifestSettings = routing.config.manifest ?? {};
 	const listed = sourcesList(loaded, layers);
 	const sourceDates = listed.map((l) => l.dataLastEditDate as string | undefined).filter((d): d is string => Boolean(d)).sort();
-	const firstFile = loaded.config.inputs.routes?.[0]?.file ?? loaded.config.inputs.differentLevel?.[0]?.file;
+	const firstFile = loaded.config.inputs.routes?.[0]?.file ?? loaded.config.inputs.differentLevel?.[0]?.file ?? loaded.config.inputs.buildings?.[0]?.file;
 	const outdoorMeta = outdoor?.meta;
 	const manifest: Rec = {
 		version: DATA_FORMAT_VERSION,
@@ -209,9 +215,9 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 				: undefined,
 		thresholdsMeters: settings.thresholds,
 		estimates: { ...settings.estimates, note: 'project defaults, not official figures' },
-		// The display lines and the routing data come from the same snapshots, so they match.
+		// The display data and the routing data come from the same snapshots, so they match.
 		snapshotCheck: {
-			bundledSnapshot: ['routes', 'differentLevel']
+			bundledSnapshot: (segments.length ? ['routes', 'differentLevel'] : ['buildings'])
 				.filter((layer) => (loaded.config.inputs[layer as 'routes']?.length ?? 0) > 0)
 				.map((layer, i) => (i === 0 ? `data/display/${LAYER_FILES[layer as 'routes']}` : LAYER_FILES[layer as 'routes']))
 				.join(', '),
@@ -244,6 +250,29 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 		box.add([bbox[3], bbox[2]]);
 	}
 	return { files, issues, settings, counts: (files.manifest as Rec).counts, extent: box.toBounds() };
+}
+
+/** Buildings on the map that no route can start or end at; an error when that is all of them. */
+function reportUnreachable(footprints: SourceRecord[], routable: Rec[], settings: RoutingSettings, issues: IssueList): void {
+	const reached = new Set(routable.map((building) => building.id as string));
+	const missing = new Map<string, string>();
+	for (const { fields } of footprints) {
+		const id = String(fields.buildingId);
+		if (!reached.has(id)) missing.set(id, String(fields.buildingName ?? id));
+	}
+	if (!missing.size) return;
+	issues.add({
+		code: 'building-not-routable',
+		severity: reached.size ? 'warning' : 'error',
+		layer: 'routing',
+		params: {
+			count: missing.size,
+			samples: [...missing.values()],
+			all: !reached.size,
+			meters: settings.thresholds.syntheticEntranceOutdoorMeters,
+			synthetic: settings.rules.syntheticEntrances
+		}
+	});
 }
 
 /**

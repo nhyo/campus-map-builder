@@ -31,12 +31,19 @@ export async function canStartAt(graph, endpoint) {
 	}
 }
 
+/** Without an indoor network there is nothing to say about a route not using it. */
+function asOutdoorRoute(route) {
+	if (route.routeStrategy !== 'full-external-fallback') return route;
+	return { ...route, routeStrategy: 'outdoor-only', warnings: route.warnings.filter((warning) => warning.code !== 'no-gopher-way') };
+}
+
 /**
  * Plans a route between two places: buildings (and floors) or points on the map. Outdoor walking is allowed as a
  * last resort, so two places the network does not join still get a route.
+ * With `outdoorOnly` (a data set without indoor lines) that is simply an outdoor route, not a fallback.
  * Returns the route; its legs carry `directions` (data) for the page to put in words.
  */
-export async function planRoute(graph, { origin, destination, accessible, allowUnknownAccessibility }) {
+export async function planRoute(graph, { origin, destination, accessible, allowUnknownAccessibility, outdoorOnly = false }) {
 	const routing = await loadModule();
 	const route = await routing.planHybridRoute({
 		graph,
@@ -46,5 +53,5 @@ export async function planRoute(graph, { origin, destination, accessible, allowU
 		preferences: { requireAccessible: accessible, allowUnknownAccessibility }
 	});
 	const valid = route.status === 'success' ? routing.validatePlannedRoute(graph, route).ok : false;
-	return { route, valid };
+	return { route: outdoorOnly ? asOutdoorRoute(route) : route, valid };
 }

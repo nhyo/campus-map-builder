@@ -25,7 +25,7 @@ Map application or static site
 ## Documentation
 
 - [Quick start](docs/en-US/quick-start.md): from one GeoJSON file to a site you can deploy.
-- [Drawing indoor lines](docs/en-US/indoor-lines.md): how to draw the lines navigation needs when there is no ready data.
+- [Drawing indoor lines](docs/en-US/indoor-lines.md): how to draw the lines indoor navigation needs when there is no ready data.
 - [Configuration reference](docs/en-US/configuration.md): every option of `campus-map.config.json` and how to write mappings.
 - [Routing rules](docs/en-US/rules.md): rule switches, distance thresholds and time estimates.
 - [Deployment](docs/en-US/deployment.md): Vercel, Netlify, GitHub Pages.
@@ -42,14 +42,21 @@ Install the command:
 npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.8.0/campus-map-builder-0.8.0.tgz
 ```
 
-The examples below run from a source checkout. With the command installed, use `campus-map-builder` in place of `npm run cli --`.
+Put the GeoJSON files (building outlines, paths and so on) in one folder, and one command makes the site:
+
+```powershell
+campus-map-builder create my-campus --name "My Campus"
+npm run preview --prefix my-campus/out/site
+```
+
+The steps can also be run one by one. The examples below run from a source checkout. With the command installed, use `campus-map-builder` in place of `npm run cli --`.
 
 ```powershell
 npm install
 
 # Create a config, look at the data's fields and write a draft mapping
 npm run cli -- init . --name "My Campus"
-npm run cli -- inspect raw/buildings.geojson --write
+npm run cli -- inspect raw/buildings.geojson raw/paths.geojson --write
 
 # Fetch the raw sources listed by the configuration or preset (skip with local files)
 npm run cli -- fetch --config campus-map.config.json --out sources
@@ -94,6 +101,14 @@ my-campus/
 
 ## Commands
 
+### `create`
+
+```text
+campus-map-builder create <folder> [--name name] [--no-build]
+```
+
+Runs `init`, `inspect --write`, `names --write` (for OSM buildings only), `build` and `site --build` in turn. The config is kept in that folder and the result goes to its `out/`. It lists what each file is used for and which are not used. It stops and explains when a file is broken or the mapping is incomplete; fix that and run the same command again, which never overwrites the config. `--no-build` only generates the site project and does not run npm.
+
 ### `init`
 
 ```text
@@ -108,7 +123,7 @@ Creates `campus-map.config.json` and never overwrites an existing one. With a pr
 campus-map-builder inspect <file...> [--layer layer] [--write] [--config path]
 ```
 
-Lists the fields of GeoJSON files with how often they are filled and examples, guesses the layer, drafts a mapping and checks that layers share building ids. `--write` adds the draft to the config; it only fills gaps.
+Lists the fields of GeoJSON files with how often they are filled and examples, guesses the layer, drafts a mapping and checks that layers share building ids. Files with outdoor paths, entrances, elevators or stairs are recognised as routing data and go in `routing`. `--write` adds the draft to the config; it only fills gaps.
 
 ### `fetch`
 
@@ -132,7 +147,7 @@ Sorts out OSM buildings without a name: merges outlines that belong to one build
 campus-map-builder build [--config path] [--display-only]
 ```
 
-Builds the four display files, routing data, `build.json`, and reports from raw snapshots. The build is assembled in a temporary directory and published to `out/` only after validation. Existing valid output is preserved when a build fails. `--display-only` skips routing data generation.
+Builds the four display files, routing data, `build.json`, and reports from raw snapshots. The build is assembled in a temporary directory and published to `out/` only after validation. Existing valid output is preserved when a build fails. With routing data it also plans routes, and the report says how many buildings connect and which do not. `--display-only` skips routing data generation.
 
 ### `validate`
 
@@ -140,7 +155,7 @@ Builds the four display files, routing data, `build.json`, and reports from raw 
 campus-map-builder validate [--config path] [--data dir] [--bounds south,west,north,east]
 ```
 
-Checks display and routing data against JSON Schema and runs `validateRouteData`. `--data` validates a copied build directory without requiring the original configuration path.
+Checks display and routing data against JSON Schema runs `validateRouteData`, and checks that routes between the buildings can be planned. `--data` validates a copied build directory without requiring the original configuration path.
 
 ### `compare`
 

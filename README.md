@@ -124,7 +124,7 @@ campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
 campus-map-builder names [--write] [--config path]
 ```
 
-整理没有名称的 OSM 建筑：归并属于同一栋楼的轮廓，标出车棚、厕所等用途和所在园区，给重名的楼加上园区，其余列成待核对清单。`--write` 写出 `sources/names.json` 和 `sources/names-pending.json`，并接进配置。
+整理没有名称的 OSM 建筑：归并属于同一栋楼的轮廓，标出车棚、厕所等用途和所在园区，给重名的楼加上园区，其余列成待核对清单。查到的名称要有至少两个独立来源且互不矛盾才进地图，还可以与学校的楼名单比对，规则见[配置参考](docs/zh-CN/configuration.md#没有名称的建筑)。`--write` 写出 `sources/names.json`、`sources/names-pending.json` 和 `sources/names-check.json`，并接进配置。
 
 ### `build`
 

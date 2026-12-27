@@ -375,11 +375,13 @@ my-campus/
 campus-map-builder init [dir] [--preset umn] [--name "<网络名称>"]
     生成 campus-map.config.json 骨架（有 --preset 时只写覆盖部分）
 campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
-campus-map-builder names [--write] [--config path]
     列出字段、类型、非空比例、示例值，猜测图层和编码模式（例如 "01-165-04" 形式），
     输出映射草稿和每条的依据，并检查各图层的 buildingId 是否一致；加 --write 时把草稿写进配置
     （写到 layers.<图层>.fields，只补空缺，不覆盖已有的映射，并列出改动）。没有依据的映射留空，不猜。
     提示词里的 map-fields 就是这个命令，不另设别名
+campus-map-builder names [--write] [--config path]
+    整理没有名称的 OSM 建筑；confirmed 的名称要有两个独立来源且互不矛盾（build 也检查），
+    并可与 sources/name-lists.json 里的楼名单比对
 campus-map-builder build [--config path] [--display-only] [--var K=V]
     显示数据 + 路线数据 + 报告；自动执行 validate
 campus-map-builder validate [--config path | --data dir]

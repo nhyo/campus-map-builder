@@ -68,6 +68,9 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 	const stagingDir = await mkdtemp(join(dirname(loaded.outputDir), `.${basename(loaded.outputDir)}.staging-`));
 	try {
 		const result = await buildDisplayData(loaded);
+		for (const [file, names] of Map.groupBy(loaded.heldNames, (held) => held.file)) {
+			result.issues.add({ code: 'name-not-confirmed', severity: 'warning', layer: 'buildings', file, params: { count: names.length, names: names.map(({ osmId, name, problems }) => ({ osmId, name, problems })) } });
+		}
 		const displayDir = join(stagingDir, 'data', 'display');
 		await writeDisplayData(displayDir, result.collections);
 		const displayBounds = result.dataBounds;
@@ -209,6 +212,7 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 				if (s.files) print(`${layer.padEnd(15)} ${String(s.output).padStart(6)} ${t(L, '个要素', 'features')}${s.skipped ? t(L, `（跳过 ${s.skipped}）`, ` (${s.skipped} skipped)`) : ''}`);
 			}
 			print(t(L, `错误 ${result.issues.count('error')}，警告 ${result.issues.count('warning')}，提示 ${result.issues.count('info')}`, `${result.issues.count('error')} errors, ${result.issues.count('warning')} warnings, ${result.issues.count('info')} notes`));
+			if (loaded.heldNames.length) print(t(L, `! ${loaded.heldNames.length} 个楼名依据不足，没有写进地图，见报告`, `! ${loaded.heldNames.length} building names lack support and are not on the map; see the report`));
 			const failures = result.issues.items.filter((issue) => issue.severity === 'error' && !issue.autoFixed);
 			// A misspelt field name is the cause of the errors that follow from it: show it first.
 			if (failures.length) failures.unshift(...result.issues.items.filter((issue) => issue.code === 'field-not-found'));

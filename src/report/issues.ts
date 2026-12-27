@@ -1,6 +1,8 @@
 // Problems found while building or checking a data set, and their wording in Chinese
 // and English: what is wrong, where (file, feature) and how to fix it.
 
+import type { Bilingual } from '../text.ts';
+
 export type Severity = 'error' | 'warning' | 'info';
 export type Lang = 'zh-CN' | 'en';
 
@@ -212,6 +214,16 @@ export const WORDING = {
 		message: {
 			'zh-CN': (p) => `${p.count} 个“建筑 + 楼层”只有通道线，没有建筑轮廓或走廊面：${list(p.samples, 8)}`,
 			en: (p) => `${p.count} building floors have network lines but no outline or hallway: ${list(p.samples, 8)}`
+		}
+	},
+	'name-not-confirmed': {
+		message: {
+			'zh-CN': (p) => `${p.count} 个标为已确认的楼名依据不足，没有写进地图：${(p.names as { osmId: string; name: string; problems: Bilingual[] }[]).slice(0, 5).map((n) => `${n.osmId}“${n.name}”（${n.problems.map((x) => x['zh-CN']).join('；')}）`).join('、')}${p.count > 5 ? ' …' : ''}`,
+			en: (p) => `${p.count} building names marked as confirmed lack support and are not on the map: ${(p.names as { osmId: string; name: string; problems: Bilingual[] }[]).slice(0, 5).map((n) => `${n.osmId} "${n.name}" (${n.problems.map((x) => x.en).join('; ')})`).join(', ')}${p.count > 5 ? ' …' : ''}`
+		},
+		fix: {
+			'zh-CN': () => '在对照表的 sources 里补上至少两个独立来源（url、name、date），再运行 names --write 和 build。',
+			en: () => 'Add at least two independent sources (url, name, date) to "sources" in the name table, then run names --write and build again.'
 		}
 	},
 	'fallback-rule-used': {

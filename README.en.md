@@ -124,7 +124,7 @@ Fetches ArcGIS layers, web-map sketches, and OSM data (ways, entrances and, opti
 campus-map-builder names [--write] [--config path]
 ```
 
-Sorts out OSM buildings without a name: merges outlines that belong to one building, labels uses such as bicycle parking and the surrounding area, adds the area to shared names, and lists the rest to be confirmed. `--write` saves `sources/names.json` and `sources/names-pending.json` and connects them to the config.
+Sorts out OSM buildings without a name: merges outlines that belong to one building, labels uses such as bicycle parking and the surrounding area, adds the area to shared names, and lists the rest to be confirmed. A name you look up goes on the map only with at least two independent sources that agree, and the names can be compared with the school's list of buildings; see the [configuration reference](docs/en-US/configuration.md#buildings-without-a-name). `--write` saves `sources/names.json`, `sources/names-pending.json` and `sources/names-check.json` and connects them to the config.
 
 ### `build`
 

@@ -7,6 +7,8 @@ import type { Coord } from '../routing/geometry.ts';
 import { insidePolygon, ringsOf } from '../routing/geometry.ts';
 import { both, type Bilingual } from '../text.ts';
 import type { Lang } from '../report/issues.ts';
+import type { MapName } from './lists.ts';
+import { AUTOMATIC, nameKey, needsReview, reviewName, siteOf, type NameReview, type NameSource } from './sources.ts';
 
 export interface NamedFeature {
 	geometry: { type: string; coordinates?: unknown } | null;
@@ -15,9 +17,9 @@ export interface NamedFeature {
 
 /**
  * People write `confirmed` rows, and `checked` ones for buildings they looked up without
- * finding a name; both are kept. The others are worked out each time.
+ * finding a name; both are kept. A confirmed name counts once its sources pass
+ * `reviewName`. The others are worked out each time.
  */
-export const AUTOMATIC = ['part', 'function', 'address', 'occupant', 'area', 'qualified'] as const;
 export type NameStatus = 'confirmed' | 'checked' | (typeof AUTOMATIC)[number];
 
 export interface NameRow {
@@ -26,7 +28,7 @@ export interface NameRow {
 	name?: string;
 	partOf?: string;
 	evidence?: string;
-	source?: string;
+	sources?: NameSource[];
 	[key: string]: unknown;
 }
 
@@ -40,14 +42,32 @@ export interface PendingRow {
 	/** Named buildings inside this one. */
 	contains: string[];
 	area?: string;
+	/** Former names in OpenStreetMap. */
+	oldNames?: string[];
+	/** A name somebody entered whose sources do not pass yet. */
+	candidate?: string;
+	problems?: string[];
+}
+
+export interface UnprovenRow {
+	osmId: string;
+	name: string;
+	/** What the map shows instead. */
+	shown: string | null;
+	problems: string[];
+	conflicts: NameReview['conflicts'];
 }
 
 export interface NamesResult {
 	rows: NameRow[];
 	pending: PendingRow[];
-	counts: { buildings: number; unnamed: number; confirmed: number; checked: number; part: number; function: number; address: number; occupant: number; area: number; open: number; qualified: number };
+	counts: { buildings: number; unnamed: number; confirmed: number; unproven: number; checked: number; alias: number; part: number; function: number; address: number; occupant: number; area: number; open: number; qualified: number };
 	/** Names that several buildings still share. */
 	sameName: { name: string; count: number }[];
+	/** Entered names that stay out of the map, with the reasons. */
+	unproven: UnprovenRow[];
+	/** Buildings whose name comes from the data alone. */
+	existing: MapName[];
 	warnings: Bilingual[];
 }
 
@@ -122,6 +142,36 @@ function addressOf(tags: Record<string, unknown>): { name: string; keys: string[
 	return { name: `${place.value}${gap}${block.value}`, keys: [place.key, block.key] };
 }
 
+/** Current names in the tags, the main one first. Former names are left out. */
+function namesIn(tags: Record<string, unknown>, lang: Lang): { key: string; name: string }[] {
+	const own = lang === 'zh-CN' ? 'name:zh' : 'name:en';
+	const keys = ['name', own, 'official_name', ...Object.keys(tags).filter((key) => /^name:[a-z]{2,3}(-\w+)*$/i.test(key)), 'alt_name', 'loc_name', 'short_name', 'addr:housename'];
+	return [...new Set(keys)].flatMap((key) => String(tags[key] ?? '').split(';').map((name) => ({ key, name: name.trim() })).filter(({ name }) => name));
+}
+
+const osmUrl = (id: unknown): string => `https://www.openstreetmap.org/${String(id)}`;
+
+/**
+ * Adds what OpenStreetMap itself says about a confirmed name: the building's own tags, or a
+ * place of that name inside it. Entries for this building that the data no longer supports go.
+ */
+function withOsmSource(row: NameRow, building: Shape, inside: Record<string, unknown>[], date: string, lang: Lang): NameRow {
+	const own = namesIn(building.tags, lang).filter(({ key }) => key !== 'addr:housename');
+	const known = new Map<string, string[]>([[osmUrl(building.id), own.map(({ name }) => name)], ...inside.map((p): [string, string[]] => [osmUrl(p.osmId), namesIn(p, lang).map(({ name }) => name)])]);
+	const given = Array.isArray(row.sources) ? row.sources : [];
+	const sources = given.filter((s) => !known.has(s?.url) || known.get(s.url)!.some((name) => nameKey(name) === nameKey(String(s.name ?? ''))));
+	const wanted = nameKey(String(row.name ?? ''));
+	const agrees = own.find(({ name }) => nameKey(name) === wanted);
+	if (own.length && !sources.some((s) => s?.url === osmUrl(building.id))) {
+		// A different name in the data is recorded too, so that the row has to explain it.
+		sources.push({ url: osmUrl(building.id), name: (agrees ?? own[0]!).name, date });
+	} else if (!own.length && !sources.some((s) => siteOf(String(s?.url ?? '')) === 'openstreetmap.org')) {
+		const place = inside.find((p) => namesIn(p, lang).some(({ name }) => nameKey(name) === wanted));
+		if (place) sources.push({ url: osmUrl(place.osmId), name: String(row.name), date });
+	}
+	return sources.length ? { ...row, sources } : row;
+}
+
 /** A corner-independent point to look at on a map: the inside point nearest the middle. */
 function centerOf(shape: Shape): Coord {
 	const [w, s, e, n] = shape.box;
@@ -131,19 +181,31 @@ function centerOf(shape: Shape): Coord {
 	return [Number(best[0].toFixed(6)), Number(best[1].toFixed(6))];
 }
 
-export function completeNames(buildings: NamedFeature[], places: NamedFeature[], previous: NameRow[], lang: Lang): NamesResult {
+export function completeNames(buildings: NamedFeature[], places: NamedFeature[], previous: NameRow[], lang: Lang, date: string): NamesResult {
 	const shapes = buildings.map(shapeOf);
 	const ids = new Set(shapes.map((b) => b.id));
 	const kept = new Map(previous.filter((row) => !(AUTOMATIC as readonly string[]).includes(row.status)).map((row) => [row.osmId, row]));
 	const warnings: Bilingual[] = [];
+	const points = places.filter((p) => p.geometry?.type === 'Point' && p.properties?.name);
+	const pointsIn = (b: Shape) => points.filter((p) => insidePolygon(p.geometry!.coordinates as Coord, b.geometry)).map((p) => p.properties!);
+	const reviews = new Map<string, NameReview>();
+	for (const b of shapes) {
+		const row = kept.get(b.id);
+		if (row && needsReview(row)) kept.set(b.id, withOsmSource(row, b, pointsIn(b), date, lang));
+	}
+	for (const row of kept.values()) if (needsReview(row)) reviews.set(row.osmId, reviewName(row));
+	const proven = (id: string) => reviews.get(id)?.ok !== false;
 	for (const row of kept.values()) {
 		if (!ids.has(row.osmId)) warnings.push(both(`${row.osmId}（${row.name ?? row.partOf ?? ''}）不在建筑数据里，已保留`, `${row.osmId} (${row.name ?? row.partOf ?? ''}) is not in the building data; the row is kept`));
-		if (row.status === 'confirmed' && (!row.evidence || !row.source)) warnings.push(both(`${row.osmId}：confirmed 要写明 evidence 和 source`, `${row.osmId}: a confirmed row needs evidence and source`));
+		if (row.partOf && row.status === 'confirmed' && !row.evidence) warnings.push(both(`${row.osmId}：confirmed 要写明 evidence`, `${row.osmId}: a confirmed row needs evidence`));
 	}
 
-	const nameOf = (b: Shape) => (kept.get(b.id)?.status === 'checked' ? b.name : (kept.get(b.id)?.name ?? b.name));
+	const aliasOf = (b: Shape) => namesIn(b.tags, lang).find(({ key }) => key !== 'name' && key !== 'addr:housename');
+	const nameOf = (b: Shape) => {
+		const row = kept.get(b.id);
+		return (row && row.status !== 'checked' && proven(b.id) ? row.name : undefined) ?? (b.name || (aliasOf(b)?.name ?? ''));
+	};
 	const named = shapes.filter((b) => nameOf(b));
-	const points = places.filter((p) => p.geometry?.type === 'Point' && p.properties?.name);
 	const areas = places
 		.filter((p) => ringsOf(p.geometry).length && p.properties?.name && !p.properties.natural && !p.properties.water && AREA_TAGS.some((tag) => p.properties![tag]))
 		.map(shapeOf)
@@ -154,14 +216,27 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 	const rows: NameRow[] = [...kept.values()];
 	const pending: PendingRow[] = [];
 	const unnamed = shapes.filter((b) => !b.name);
-	const counts = { buildings: shapes.length, unnamed: unnamed.length, confirmed: 0, checked: 0, part: 0, function: 0, address: 0, occupant: 0, area: 0, open: 0, qualified: 0 };
+	const counts = { buildings: shapes.length, unnamed: unnamed.length, confirmed: 0, unproven: 0, checked: 0, alias: 0, part: 0, function: 0, address: 0, occupant: 0, area: 0, open: 0, qualified: 0 };
 	const inArea = (area: Shape) => both(`${area.name}内建筑（名称待补）`, `Building in ${area.name} (name unknown)`)[lang];
+	const containedIn = (b: Shape) => named.filter((n) => n !== b && share(n, b) >= INSIDE).map(nameOf);
+	const pendingRow = (b: Shape, area?: string): PendingRow => {
+		const oldNames = String(b.tags.old_name ?? '').split(';').map((name) => name.trim()).filter(Boolean);
+		return { osmId: b.id, m2: b.m2, center: centerOf(b), building: b.tags.building, places: pointsIn(b).map((p) => String(p.name)), contains: containedIn(b), ...(area ? { area } : {}), ...(oldNames.length ? { oldNames } : {}) };
+	};
 	for (const b of unnamed) {
 		const own = kept.get(b.id);
 		if (own?.status === 'checked') {
 			counts.checked += 1;
 			const area = areaOf(b);
-			if (area) rows[rows.indexOf(own)] = { ...own, name: inArea(area) };
+			// A checked building has no name: only its area may stand here.
+			const { name: _, ...rest } = own;
+			rows[rows.indexOf(own)] = area ? { ...rest, name: inArea(area) } : rest;
+			continue;
+		}
+		if (own && !proven(b.id)) {
+			counts.unproven += 1;
+			const area = areaOf(b);
+			pending.push({ ...pendingRow(b, area?.name), candidate: String(own.name), problems: reviews.get(b.id)!.problems.map((p) => p[lang]) });
 			continue;
 		}
 		if (own) {
@@ -172,6 +247,11 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 			counts[status] += 1;
 			rows.push({ osmId: b.id, status, ...row });
 		};
+		const alias = aliasOf(b);
+		if (alias) {
+			add('alias', { name: alias.name, evidence: `${alias.key}=${String(b.tags[alias.key])}` });
+			continue;
+		}
 		const host = named.map((n) => ({ n, part: share(b, n) })).filter(({ part }) => part >= INSIDE).sort((x, y) => y.part - x.part)[0]?.n;
 		if (host) {
 			add('part', { partOf: kept.get(host.id)?.partOf ?? host.id, evidence: `inside ${host.id} ${nameOf(host)}` });
@@ -187,9 +267,8 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 			add('address', { name: address.name, evidence: address.keys.map((k) => `${k}=${String(b.tags[k])}`).join(', ') });
 			continue;
 		}
-		const inner = points.filter((p) => insidePolygon(p.geometry!.coordinates as Coord, b.geometry));
-		const contains = named.filter((n) => share(n, b) >= INSIDE).map(nameOf);
-		const only = inner.length === 1 && !contains.length ? inner[0]!.properties! : null;
+		const inner = pointsIn(b);
+		const only = inner.length === 1 && !containedIn(b).length ? inner[0]! : null;
 		if (only?.office) {
 			add('occupant', { name: String(only.name), evidence: `the only named place inside: ${String(only.osmId)}` });
 			continue;
@@ -197,7 +276,7 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 		const area = areaOf(b);
 		if (area) add('area', { name: inArea(area), evidence: `inside ${area.id}` });
 		else counts.open += 1;
-		pending.push({ osmId: b.id, m2: b.m2, center: centerOf(b), building: b.tags.building, places: inner.map((p) => String(p.properties!.name)), contains, ...(area ? { area: area.name } : {}) });
+		pending.push(pendingRow(b, area?.name));
 	}
 	pending.sort((a, b) => b.m2 - a.m2);
 
@@ -229,5 +308,12 @@ export function completeNames(buildings: NamedFeature[], places: NamedFeature[],
 		if (plain > 1) sameName.push({ name, count: plain });
 		for (const [label, same] of Map.groupBy(left, (l) => l)) sameName.push({ name: lang === 'zh-CN' ? `${label}${name}` : `${label} ${name}`, count: same.length });
 	}
-	return { rows, pending, counts, sameName, warnings };
+	const unproven: UnprovenRow[] = [...reviews].filter(([, review]) => !review.ok).map(([id, review]) => {
+		const b = shapes.find((shape) => shape.id === id);
+		return { osmId: id, name: String(kept.get(id)!.name), shown: (b && nameOf(b)) || null, problems: review.problems.map((p) => p[lang]), conflicts: review.conflicts };
+	});
+	const existing: MapName[] = shapes
+		.filter((b) => namesIn(b.tags, lang).length && !(reviews.has(b.id) && proven(b.id)))
+		.map((b) => ({ osmId: b.id, name: nameOf(b) || namesIn(b.tags, lang)[0]!.name, names: namesIn(b.tags, lang).map(({ name }) => name), m2: b.m2 }));
+	return { rows, pending, counts, sameName, unproven, existing, warnings };
 }

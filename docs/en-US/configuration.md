@@ -331,15 +331,17 @@ Main options of `overpass`:
 
 ### Buildings without a name
 
-`campus-map-builder names` sorts out the OSM buildings that have no name. `--write` saves two files and connects them to the config:
+`campus-map-builder names` sorts out the OSM buildings that have no name. `--write` saves three files and connects them to the config:
 
 - `sources/names.json`: the name table. Its names come before those in the data, and `partOf` merges an outline into the building it belongs to.
 - `sources/names-pending.json`: buildings still to be confirmed, largest first, with position and clues.
+- `sources/names-check.json`: names without enough support or with sources that disagree, and the comparison with lists of buildings.
 
 | `status` | Meaning |
 |---|---|
-| `confirmed` | Checked by a person. You add these, with `evidence` and `source` |
+| `confirmed` | A name that was looked up. You add these, with `evidence` and at least two independent sources, see below |
 | `checked` | Looked up without finding a name, for example no label on the official map either. You add these; say in `evidence` what you checked |
+| `alias` | OSM has no `name`, but a name in another language, an official name or an alternative one. A former name (`old_name`) is only a clue |
 | `part` | At least 80% inside a named building, merged into it |
 | `function` | Labelled by use only, for example "Bicycle parking" |
 | `address` | The OSM address has a house name, or a neighbourhood with a block number. A street address alone is not used |
@@ -356,10 +358,33 @@ When you have confirmed a building, add a row to `names.json`:
     "status": "confirmed",
     "name": "Science Building",
     "evidence": "labelled on the official map; the neighbours to the east and north match",
-    "source": "https://www.example.edu/map"
+    "sources": [
+      { "url": "https://www.example.edu/map", "name": "Science Building", "date": "2026-01-02" },
+      { "url": "https://news.example.org/opening", "name": "Wang Science Building", "date": "2026-01-02", "same": "full name, same address" }
+    ]
   }
 ]
 ```
+
+A `confirmed` name is put on the map only when all of this holds. Both `names` and `build` check it. A name that fails stays in the table, the map keeps the earlier name, and the report has a `name-not-confirmed` warning:
+
+- `evidence` says how the building was recognised.
+- `sources` has at least two independent sources, each with `url`, `name` (as that source writes it) and `date` (the day you read it). Subdomains of one site, sources with the same `publisher`, and an archived copy with its original count once.
+- No source gives another name. If a different wording is the same building (a short form, the full name, a renaming), say why in `same` of that source. Spaces, brackets and character width make no difference.
+
+`names --write` adds OpenStreetMap's own name, or a place of that name inside the building, to `sources`; it counts as one source. If OSM has another name, that is added too and counts as a contradiction. The tool checks that the record is complete; it does not open the pages. The old single `source` no longer counts.
+
+### Comparing with a list of buildings
+
+Names that OSM already has can be outdated or wrong as well. Put the school's published list of buildings in `sources/name-lists.json` and run `names` again:
+
+```text
+[
+  { "url": "https://www.example.edu/buildings", "date": "2026-01-02", "names": ["Science Building", "Library"] }
+]
+```
+
+It lists the names that the map does not have (not drawn, without a name, or written differently) and the OSM names that no list has. The comparison gives clues only and does not change the map.
 
 Running `names --write` again keeps `confirmed` and `checked` rows and works out the others afresh. Labels are in the language of `--lang`.
 

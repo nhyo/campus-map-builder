@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
 import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
 import type { Lang } from '../report/issues.ts';
+import { needsReview, reviewName } from '../names/sources.ts';
 import { both, closest, type Bilingual } from '../text.ts';
 import { ExpressionError, checkExpression, type Expression } from '../mapping/expression.ts';
 import {
@@ -62,6 +63,13 @@ export interface LoadedRouting {
 /** Default id of a source feature: OBJECTID when the data has one. */
 const DEFAULT_OBJECT_ID: Expression = { field: 'OBJECTID' };
 
+export interface HeldName {
+	file: string;
+	osmId: string;
+	name: string;
+	problems: Bilingual[];
+}
+
 export interface LoadedConfig {
 	/** Merged with the preset; `file` paths are absolute. */
 	config: BuilderConfig;
@@ -70,6 +78,8 @@ export interface LoadedConfig {
 	/** Checked expressions per layer (`fields` overlaid with `layers.<name>.fields`). */
 	fields: Record<LayerName, LayerFields>;
 	lookups: Map<string, Map<string, unknown>>;
+	/** Rows of name tables whose sources do not confirm the name; they are not in `lookups`. */
+	heldNames: HeldName[];
 	outputDir: string;
 	/** Layers that have at least one input file. */
 	layers: LayerName[];
@@ -242,7 +252,7 @@ function routingSection(config: BuilderConfig, problems: Bilingual[]): LoadedRou
 	return { config: routing, sources, segmentFields };
 }
 
-async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, unknown>> {
+async function loadLookup(name: string, spec: LookupSpec, held: HeldName[]): Promise<Map<string, unknown>> {
 	if ('values' in spec) return new Map(Object.entries(spec.values));
 	const data = await readJsonFile(spec.file);
 	let rows: unknown[] | null = null;
@@ -262,6 +272,14 @@ async function loadLookup(name: string, spec: LookupSpec): Promise<Map<string, u
 		if (!isPlainObject(record)) continue;
 		const key = record[spec.key];
 		if (key === undefined || key === null) continue;
+		// The table that `names` writes: a name without two independent sources stays out.
+		if (spec.key === 'osmId' && spec.value === 'name' && needsReview(record)) {
+			const review = reviewName(record);
+			if (!review.ok) {
+				held.push({ file: spec.file, osmId: String(key), name: String(record.name), problems: review.problems });
+				continue;
+			}
+		}
 		table.set(String(key), spec.value ? record[spec.value] : record);
 	}
 	return table;
@@ -333,9 +351,10 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 	}
 
 	const lookups = new Map<string, Map<string, unknown>>();
+	const heldNames: HeldName[] = [];
 	for (const [name, spec] of Object.entries(config.lookups ?? {})) {
 		try {
-			lookups.set(name, await loadLookup(name, spec));
+			lookups.set(name, await loadLookup(name, spec, heldNames));
 		} catch (error) {
 			const reason = readFailure(error);
 			problems.push(both(`lookups.${name}：${reason['zh-CN']}`, `lookups.${name}: ${reason.en}`));
@@ -361,6 +380,7 @@ export async function resolveConfig(raw: unknown, baseDir: string, options: Load
 		baseDir,
 		fields,
 		lookups,
+		heldNames,
 		layers,
 		routing,
 		outputDir: resolve(baseDir, config.output?.dir ?? 'out')

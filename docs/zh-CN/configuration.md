@@ -331,15 +331,17 @@
 
 ### 没有名称的建筑
 
-`campus-map-builder names` 把 OSM 里没有名称的建筑分类，`--write` 写出两个文件并接进配置：
+`campus-map-builder names` 把 OSM 里没有名称的建筑分类，`--write` 写出三个文件并接进配置：
 
 - `sources/names.json`：对照表。补充的名称优先于数据里的名称，`partOf` 把轮廓归并到所属的楼。
 - `sources/names-pending.json`：待核对清单，按面积从大到小排列，附位置和线索。
+- `sources/names-check.json`：依据不足或来源互相矛盾的名称，以及与楼名单比对的结果。
 
 | `status` | 含义 |
 |---|---|
-| `confirmed` | 人工查实。自己添加，要写 `evidence` 和 `source` |
+| `confirmed` | 查实的名称。自己添加，要写 `evidence` 和至少两个独立来源，见下文 |
 | `checked` | 查过但没有找到名称，例如官方地图也没有标注。自己添加，在 `evidence` 里写明查了什么 |
+| `alias` | OSM 没有 `name`，但有其他语言的名称、正式名称或别名。旧名（`old_name`）不用，只作线索 |
 | `part` | 八成以上在另一栋有名称的楼里，归并过去 |
 | `function` | 只标用途，例如“自行车棚” |
 | `address` | OSM 地址里有楼名，或同时有园区和楼栋号，例如“东中区24栋”。只有街道门牌的不用 |
@@ -356,10 +358,33 @@
     "status": "confirmed",
     "name": "科学楼",
     "evidence": "官方地图标注，东侧和北侧的邻楼一致",
-    "source": "https://www.example.edu/map"
+    "sources": [
+      { "url": "https://www.example.edu/map", "name": "科学楼", "date": "2026-01-02" },
+      { "url": "https://news.example.org/opening", "name": "王氏科学楼", "date": "2026-01-02", "same": "全称，同一地址" }
+    ]
   }
 ]
 ```
+
+`confirmed` 的名称满足下面全部条件才进地图。`names` 和 `build` 都会检查，不合格的保留在对照表里，地图上仍用原来的名称，报告给出 `name-not-confirmed` 警告：
+
+- `evidence` 写明怎样认出是这栋楼。
+- `sources` 里至少两个互相独立的来源，每个都有 `url`、`name`（该来源的原文）和 `date`（查看日期）。同一网站的不同子域名、写了同一 `publisher` 的来源、网页存档和原网页都只算一个。
+- 没有来源写着别的名称。写法不同但确实是同一栋楼时（简称、全称、改名），在那条来源里用 `same` 写明理由。空格、括号和全半角的差别不算不同。
+
+OSM 自己的名称或楼内同名地点由 `names --write` 自动加进 `sources`，算一个来源；如果 OSM 写的是别的名称，也会加上并算作矛盾。工具只检查记录是否齐全，不会打开网页核实内容。旧格式的单个 `source` 不再算数。
+
+### 与楼名单比对
+
+OSM 已有的名称也可能过时或写错。把学校公布的楼名单写进 `sources/name-lists.json`，再运行 `names`：
+
+```text
+[
+  { "url": "https://www.example.edu/buildings", "date": "2026-01-02", "names": ["科学楼", "图书馆"] }
+]
+```
+
+它列出名单上有而地图上没有的名称（可能漏画、没有名称或写法不同），以及名单上没有的 OSM 楼名。比对只提供线索，不改动地图。
 
 再次运行 `names --write` 会保留 `confirmed` 和 `checked`，其余重新计算。标注的语言跟随 `--lang`。
 

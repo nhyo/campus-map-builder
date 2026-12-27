@@ -11,7 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { placesFromOverpass, placesQuery } from '../../src/fetch/osm-places.ts';
 import { completeNames, type NameRow, type NamedFeature } from '../../src/names/classify.ts';
 import { connectNames } from '../../src/names/config.ts';
+import { compareLists, readNameLists } from '../../src/names/lists.ts';
+import { nameKey, reviewName, siteOf } from '../../src/names/sources.ts';
 
+const DAY = '2026-01-02';
+/** Two sources that do not depend on each other. */
+const twoSources = (name: string) => [{ url: 'https://map.example.edu/a', name, date: DAY }, { url: 'https://news.example.org/b', name, date: DAY }];
 const CLI = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
 
 /** A rectangle; x, y and sizes in units of 0.0001 degrees (about 10 m). */
@@ -40,13 +45,13 @@ const places = [
 	box('way/101', -10, -10, 200, 200, { name: 'Whole Campus', landuse: 'education' }),
 	box('way/102', 100, 0, 15, 15, { name: 'Pond', natural: 'water', leisure: 'x' })
 ];
-const run = (previous: NameRow[] = [], lang: 'en' | 'zh-CN' = 'en') => completeNames(buildings, places, previous, lang);
+const run = (previous: NameRow[] = [], lang: 'en' | 'zh-CN' = 'en') => completeNames(buildings, places, previous, lang, DAY);
 const row = (result: ReturnType<typeof run>, id: string) => result.rows.find((r) => r.osmId === id);
 
 describe('completeNames', () => {
 	it('gives every unnamed building one class', () => {
 		const result = run();
-		assert.deepEqual(result.counts, { buildings: 10, unnamed: 6, confirmed: 0, checked: 0, part: 1, function: 1, address: 0, occupant: 1, area: 1, open: 2, qualified: 1 });
+		assert.deepEqual(result.counts, { buildings: 10, unnamed: 6, confirmed: 0, unproven: 0, checked: 0, alias: 0, part: 1, function: 1, address: 0, occupant: 1, area: 1, open: 2, qualified: 1 });
 		assert.equal(row(result, 'way/2')!.partOf, 'way/1');
 		assert.equal(row(result, 'way/3')!.name, 'Bicycle parking');
 		assert.equal(row(result, 'way/4')!.name, 'Institute');
@@ -66,19 +71,20 @@ describe('completeNames', () => {
 		assert.equal(row(run([], 'zh-CN'), 'way/6')!.name, 'Garden内建筑（名称待补）');
 	});
 	it('keeps confirmed rows, works the others out again and asks for evidence', () => {
-		const confirmed = { osmId: 'way/7', status: 'confirmed', name: 'Podium', evidence: 'official map', source: 'https://example.invalid' };
+		const confirmed = { osmId: 'way/7', status: 'confirmed', name: 'Podium', evidence: 'official map', sources: twoSources('Podium') };
 		const again = run([confirmed, { osmId: 'way/5', status: 'area', name: 'old' }, { osmId: 'way/404', status: 'confirmed', name: 'Gone' }]);
 		assert.deepEqual(row(again, 'way/7'), confirmed);
 		assert.equal(row(again, 'way/5'), undefined);
 		assert.equal(again.counts.confirmed, 1);
 		assert.deepEqual(again.pending.map((p) => p.osmId), ['way/5', 'way/6']);
-		assert.equal(again.warnings.length, 2, 'not in the data, and no evidence');
+		assert.equal(again.warnings.length, 1, 'not in the data');
+		assert.deepEqual(again.unproven.map((u) => u.osmId), ['way/404']);
 		assert.deepEqual(run(again.rows).rows, again.rows, 'running it twice changes nothing');
 	});
 });
 
 describe('addresses, shared names and grandstands', () => {
-	const classify = (list: NamedFeature[]) => completeNames(list, places, [], 'en');
+	const classify = (list: NamedFeature[]) => completeNames(list, places, [], 'en', DAY);
 	it('names a building by its neighbourhood and block number', () => {
 		const result = classify([
 			box('way/20', 0, 0, 4, 4, { 'addr:neighbourhood': '东中区', 'addr:unit': '24栋' }),
@@ -113,6 +119,92 @@ describe('checked rows', () => {
 		assert.deepEqual(row(result, 'way/5'), checked[0]);
 		assert.deepEqual(row(result, 'way/6'), { ...checked[1], name: 'Building in Garden (name unknown)' });
 		assert.deepEqual(run(result.rows).rows, result.rows);
+	});
+});
+
+describe('sources of a name', () => {
+	const review = (sources: unknown, more = {}) => reviewName({ name: '科学楼', evidence: 'on the map', sources, ...more });
+	const source = (url: string, name = '科学楼', more = {}) => ({ url, name, date: DAY, ...more });
+	const [school, city] = [source('https://www.example.edu.cn/map'), source('https://city.example.gov.cn/x')];
+
+	it('needs two independent sources and evidence', () => {
+		assert.equal(review([school, city]).ok, true);
+		assert.equal(review([school, city], { evidence: '' }).ok, false);
+		assert.equal(review([school]).ok, false);
+		assert.equal(review(undefined, { source: 'https://www.example.edu.cn/map' }).ok, false);
+	});
+	it('counts one site, one publisher and an archived copy once', () => {
+		for (const second of [source('https://lib.example.edu.cn/news'), source('https://web.archive.org/web/2020/https://www.example.edu.cn/old')]) assert.equal(review([school, second]).publishers, 1);
+		const by = (s: object) => ({ ...s, publisher: 'Example University' });
+		assert.equal(review([by(school), by(city)]).publishers, 1);
+		assert.equal(siteOf('https://a.b.example.org/x'), 'example.org');
+		assert.equal(siteOf('file:///c:/x'), null);
+	});
+	it('does not count a source without url, name or a real date', () => {
+		for (const bad of [{ url: 'a book' }, { name: '' }, { date: '2026-02-31' }, { date: undefined }]) assert.equal(review([school, { ...city, ...bad }]).ok, false, JSON.stringify(bad));
+	});
+	it('lets one contradiction stop a name until it is explained', () => {
+		const other = source('https://other.example.net', '理科楼');
+		const stopped = review([school, city, other]);
+		assert.deepEqual([stopped.ok, stopped.conflicts], [false, [{ url: other.url, name: '理科楼' }]]);
+		assert.equal(review([school, city, { ...other, same: 'renamed in 2020' }]).ok, true);
+	});
+	it('ignores spaces and brackets but not digits', () => {
+		assert.equal(nameKey('图书馆（老馆）'), nameKey('图书馆 老馆'));
+		assert.notEqual(nameKey('1-2号楼'), nameKey('12号楼'));
+	});
+	it('leaves an unproven name pending, with the reasons', () => {
+		const result = run([{ osmId: 'way/7', status: 'confirmed', name: 'Podium', evidence: 'x', sources: twoSources('Podium').slice(0, 1) }]);
+		assert.deepEqual([result.counts.unproven, result.counts.confirmed], [1, 0]);
+		assert.equal(result.pending.find((p) => p.osmId === 'way/7')!.candidate, 'Podium');
+		assert.match(result.unproven[0]!.problems[0]!, /1 independent source, 2 needed/);
+	});
+	it('does not accept a name in a checked row', () => {
+		assert.equal(row(run([{ osmId: 'way/5', status: 'checked', name: 'Library', evidence: 'x' }]), 'way/5')!.name, undefined);
+	});
+});
+
+describe('what OpenStreetMap says', () => {
+	const one = twoSources('Institute').slice(0, 1);
+	it('counts as a source when a place inside has the name', () => {
+		const result = run([{ osmId: 'way/4', status: 'confirmed', name: 'Institute', evidence: 'x', sources: one }]);
+		assert.deepEqual(result.unproven, []);
+		assert.deepEqual(row(result, 'way/4')!.sources![1], { url: 'https://www.openstreetmap.org/node/1', name: 'Institute', date: DAY });
+		assert.deepEqual(run(result.rows).rows, result.rows);
+	});
+	it('contradicts another name for a named building, until explained', () => {
+		const result = run([{ osmId: 'way/8', status: 'confirmed', name: 'North Tower', evidence: 'x', sources: twoSources('North Tower') }]);
+		assert.deepEqual(result.unproven[0]!.conflicts, [{ url: 'https://www.openstreetmap.org/way/8', name: 'Tower' }]);
+		assert.equal(result.unproven[0]!.shown, 'Tower');
+		const entry = row(result, 'way/8')!;
+		entry.sources![2]!.same = 'short form';
+		assert.deepEqual(run([entry]).unproven, []);
+	});
+	it('drops an entry for the building that the data does not support', () => {
+		const made = { url: 'https://www.openstreetmap.org/way/5', name: 'Invented', date: DAY };
+		const result = run([{ osmId: 'way/5', status: 'confirmed', name: 'Invented', evidence: 'x', sources: [{ ...one[0]!, name: 'Invented' }, made] }]);
+		assert.equal(result.counts.unproven, 1);
+		assert.equal(row(result, 'way/5')!.sources!.length, 1);
+	});
+	it('names a building by another name tag, but not by a former name', () => {
+		const list = [box('way/50', 0, 0, 4, 4, { 'name:zh': '物理楼', 'name:en': 'Physics' }), box('way/51', 10, 0, 4, 4, { old_name: 'Old Hall' })];
+		const result = completeNames(list, [], [], 'zh-CN', DAY);
+		assert.equal(row(result, 'way/50')!.name, '物理楼');
+		assert.deepEqual(result.pending.map((p) => [p.osmId, p.oldNames]), [['way/51', ['Old Hall']]]);
+	});
+});
+
+describe('lists of buildings', () => {
+	it('finds missing buildings and names that nobody else gives', () => {
+		const lists = readNameLists([{ url: 'https://example.edu/list', date: DAY, names: ['Main Hall', 'No. 1', 'Observatory', 'Garden'] }]);
+		const result = compareLists(lists, run().existing, ['Garden']);
+		assert.deepEqual([result.listed, result.found, result.agreed], [4, 3, 1]);
+		assert.deepEqual(result.missing.map((m) => m.name), ['Observatory']);
+		assert.deepEqual(result.unlisted.map((u) => [u.osmId, u.shared]).sort(), [['way/10', 2], ['way/11', 2], ['way/8', undefined]]);
+	});
+	it('rejects a list without a date, and one from the map itself', () => {
+		assert.throws(() => readNameLists([{ url: 'https://example.edu', names: [] }]), /entry 1/);
+		assert.throws(() => readNameLists([{ url: 'https://www.openstreetmap.org', date: DAY, names: [] }]), /OpenStreetMap/);
 	});
 });
 
@@ -176,6 +268,30 @@ describe('names command', () => {
 		const of = (id: string) => features.filter((f: any) => f.properties.buildingId === id).map((f: any) => f.properties.buildingName);
 		assert.equal(of('way/1').length, 2, 'the part is merged into its building');
 		assert.deepEqual([of('way/8'), of('way/4'), of('way/10')], [['Tower'], ['Institute'], ['Garden No. 1']]);
+	});
+	it('keeps a name without two sources out of the map, even when names was not run again', async () => {
+		const table = join(dir, 'sources/names.json');
+		const rows = JSON.parse(await readFile(table, 'utf8')) as NameRow[];
+		const save = (sources: unknown) => writeFile(table, JSON.stringify([...rows, { osmId: 'way/7', status: 'confirmed', name: 'Podium', evidence: 'x', sources }]));
+		const shown = async () => JSON.parse(await readFile(join(dir, 'out/data/display/buildings.geojson'), 'utf8')).features.find((f: any) => f.properties.buildingId === 'way/7').properties.buildingName;
+		await save([]);
+		const held = await cli('build', '--json');
+		assert.equal(held.code, 0, held.stderr);
+		assert.match(await readFile(join(dir, 'out/report.json'), 'utf8'), /name-not-confirmed/);
+		assert.notEqual(await shown(), 'Podium');
+		await save(twoSources('Podium'));
+		await cli('build');
+		assert.equal(await shown(), 'Podium');
+	});
+	it('compares with sources/name-lists.json', async () => {
+		await writeFile(join(dir, 'sources/name-lists.json'), JSON.stringify([{ url: 'https://example.edu/list', date: DAY, names: ['Main Hall', 'Observatory'] }]));
+		const { code, stdout } = await cli('names', '--write', '--lang', 'en');
+		assert.equal(code, 0);
+		assert.match(stdout, /1 found on the map, 1 missing/);
+		const check = JSON.parse(await readFile(join(dir, 'sources/names-check.json'), 'utf8'));
+		assert.deepEqual(check.lists.missing.map((m: any) => m.name), ['Observatory']);
+		await writeFile(join(dir, 'sources/name-lists.json'), '[{}]');
+		assert.equal((await cli('names')).code, 2);
 	});
 	it('explains that it needs OpenStreetMap buildings', async () => {
 		await writeFile(join(dir, 'other.json'), JSON.stringify({ type: 'FeatureCollection', features: [{ ...buildings[0], properties: { BLDG: 1 } }] }));

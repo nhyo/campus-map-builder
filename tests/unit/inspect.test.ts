@@ -9,7 +9,7 @@ import type { Feature } from 'geojson';
 import { starterConfig } from '../../src/cli/init.ts';
 import { resolveConfig } from '../../src/config/load.ts';
 import { profileFile } from '../../src/inspect/profile.ts';
-import { checkSharedIds, guessLayer, suggestFields } from '../../src/inspect/suggest.ts';
+import { checkSharedIds, campusOutlines, guessLayer, suggestFields } from '../../src/inspect/suggest.ts';
 import { guessRole, suggestRouting } from '../../src/inspect/routing.ts';
 import { mixedHint, splitKinds } from '../../src/inspect/split.ts';
 import { formatLike, planUpdate } from '../../src/inspect/update.ts';
@@ -54,6 +54,31 @@ describe('guessLayer', () => {
 		assert.equal(await layer('corridors.geojson', features(square, [{}])), 'hallways');
 		assert.equal(await layer('lines.geojson', features(line, [{}])), 'routes');
 		assert.equal(await layer('stairs.geojson', features(line, [{}])), 'differentLevel');
+	});
+	it('does not take the campus boundary for a building', async () => {
+		const named = async (name: string) => guessLayer(await profileFile(await file(name, features(square, [{}])))).layer;
+		for (const name of ['campus-boundary.geojson', 'Boundaries.geojson', '校园边界.geojson', 'campus_area.geojson']) assert.equal(await named(name), null, name);
+		for (const name of ['building_boundaries.geojson', '建筑边界.geojson', 'campus.geojson']) assert.equal(await named(name), 'buildings', name);
+
+		const buildings = await profileFile(await file('blocks.geojson', features(square, [{}, {}, {}, {}, {}, {}])));
+		const ring = (x0: number, x1: number): Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[x0, 29], [x1, 29], [x1, 31], [x0, 31], [x0, 29]]] } });
+		const campus = await profileFile(await file('area51.geojson', [ring(119, 121)]));
+		const wing = await profileFile(await file('wing.geojson', [ring(120, 120.015)]));
+		assert.deepEqual(campusOutlines([buildings, campus, wing]).map((p) => p.file), [campus.file]);
+		assert.deepEqual(campusOutlines([campus]), []);
+		assert.match((await cli(['inspect', buildings.file, campus.file, '--lang', 'en'])).stdout, /area51\.geojson[^]*looks like the campus boundary/);
+		assert.match((await cli(['inspect', campus.file, '--layer', 'buildings', '--lang', 'en'])).stdout, /Layer: buildings/);
+
+		// A config that has it already is left alone, with a warning.
+		const old = join(dir, 'with-boundary');
+		await mkdir(old);
+		await writeFile(join(old, 'boundary.geojson'), JSON.stringify({ type: 'FeatureCollection', features: features(square, [{}]) }));
+		await cli(['init', '--name', 'T'], old);
+		await cli(['inspect', 'boundary.geojson', '--layer', 'buildings', '--write'], old);
+		const before = await readFile(join(old, 'campus-map.config.json'), 'utf8');
+		assert.match(before, /boundary\.geojson/);
+		assert.match((await cli(['inspect', 'boundary.geojson', '--write', '--lang', 'en'], old)).stdout, /! boundary\.geojson in inputs\.buildings looks like the campus boundary/);
+		assert.equal(await readFile(join(old, 'campus-map.config.json'), 'utf8'), before);
 	});
 	it('keeps points and OpenStreetMap ways out of the display layers', async () => {
 		const points = await profileFile(await file('doors.geojson', features((x) => ({ type: 'Point', coordinates: [x, 30] }), [{}])));

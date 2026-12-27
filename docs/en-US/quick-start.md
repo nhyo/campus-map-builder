@@ -55,7 +55,7 @@ campus-map-builder create my-campus --name "My Campus"
 npm run preview --prefix my-campus/out/site
 ```
 
-`create` lists what each file is used for and makes the data, the report and the site. Check that list: all areas count as buildings (unless the file name suggests hallways), so leave out files such as the campus boundary or lawns, and correct a wrong guess in the config.
+`create` lists what each file is used for and makes the data, the report and the site. Check that list: the campus boundary is recognised and skipped, and all other areas count as buildings (unless the file name suggests hallways), so leave out files such as lawns or parking lots, and correct a wrong guess in the config.
 
 - When a file is broken or a field cannot be worked out, it stops and says so. Fix that and run the same command again.
 - Run the same command after adding files, too; the existing config and mappings are not changed.

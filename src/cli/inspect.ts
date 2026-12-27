@@ -3,10 +3,10 @@ import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { ConfigError, deepMerge, readPreset, resolveConfig } from '../config/load.ts';
 import { LAYERS, type BuilderConfig, type LayerName } from '../config/types.ts';
 import { profileFile, type FileProfile } from '../inspect/profile.ts';
-import { checkSharedIds, guessLayer, suggestFields, type LayerGuess, type LayerSuggestion } from '../inspect/suggest.ts';
+import { CAMPUS_OUTLINE, campusOutlines, checkSharedIds, guessLayer, suggestFields, type LayerGuess, type LayerSuggestion } from '../inspect/suggest.ts';
 import { ROUTING_ROLES, guessRole, suggestRouting, type RoleGuess, type RoutingRole, type RoutingSuggestion } from '../inspect/routing.ts';
 import { mixedHint, splitKinds, type Split, type Where } from '../inspect/split.ts';
-import { formatLike, planUpdate, type ConfigUpdate } from '../inspect/update.ts';
+import { configPath, formatLike, planUpdate, type ConfigUpdate } from '../inspect/update.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { both } from '../text.ts';
 import { EXIT, UsageError, print, t, type CommonOptions } from './common.ts';
@@ -45,6 +45,10 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 		if (split) profile.hints.push(...split.left);
 		inspected.push({ profile, guess, role, split });
 	}
+	if (!extra.layer) {
+		const outlines = campusOutlines(inspected.filter(({ profile, guess, split }) => guess.layer === 'buildings' && !split && !profile.problems.length).map(({ profile }) => profile));
+		for (const item of inspected) if (outlines.includes(item.profile)) item.guess = { layer: null, reason: CAMPUS_OUTLINE };
+	}
 	const usable = inspected.filter(({ profile }) => !profile.problems.length);
 	// From here on a part of a mixed file counts like a file.
 	interface Piece {
@@ -82,7 +86,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 	let update: ConfigUpdate | null = null;
 	let remaining: string[] = [];
 	if (extra.write) {
-		const written = await writeUpdate(options, suggestions, routing);
+		const written = await writeUpdate(options, suggestions, routing, inspected.filter(({ guess }) => guess.reason === CAMPUS_OUTLINE).map(({ profile }) => profile.file));
 		update = written.update;
 		remaining = written.remaining;
 		warnings.push(...update.missed);
@@ -156,7 +160,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 	return ok ? EXIT.ok : EXIT.dataErrors;
 }
 
-async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[], routing: RoutingSuggestion[]): Promise<{ update: ConfigUpdate; remaining: string[] }> {
+async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[], routing: RoutingSuggestion[], outlines: string[]): Promise<{ update: ConfigUpdate; remaining: string[] }> {
 	const path = resolve(options.config);
 	const baseDir = dirname(path);
 	let raw: Record<string, any>;
@@ -174,6 +178,17 @@ async function writeUpdate(options: CommonOptions, suggestions: LayerSuggestion[
 		return isAbsolute(text) ? resolve(text) : resolve(baseDir, text);
 	};
 	const update = planUpdate(raw, merged, baseDir, suggestions, resolveInput, routing);
+	// Written by an earlier version, or by hand.
+	const buildings = new Set((merged.inputs?.buildings ?? []).map((input) => resolveInput(input.file)));
+	for (const file of outlines.filter((f) => buildings.has(resolve(f)))) {
+		const at = configPath(baseDir, resolve(file));
+		update.missed.push(
+			both(
+				`inputs.buildings 里的 ${at} 像是校园边界，会被当成一栋建筑，影响导航；不是建筑就从配置里删掉这一项`,
+				`${at} in inputs.buildings looks like the campus boundary; it counts as a building and disturbs navigation. Unless it is a building, remove it from the config`
+			)
+		);
+	}
 	if (update.added.length) await writeFile(path, formatLike(await readFile(path, 'utf8'), update.config));
 	try {
 		await resolveConfig(update.config, baseDir, { vars: options.vars });

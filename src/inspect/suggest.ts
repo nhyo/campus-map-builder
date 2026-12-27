@@ -5,6 +5,7 @@
 import { basename } from 'node:path';
 import type { Feature } from 'geojson';
 import { LINE_LAYERS, type InputSpec, type LayerName, type TargetField } from '../config/types.ts';
+import { BoundsBuilder, positionsOf } from '../geo/basic.ts';
 import { checkExpression, evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
 import { profileFields, type FieldProfile, type FileProfile } from './profile.ts';
@@ -43,6 +44,40 @@ const BUILDING_NAME = ['buildingname', 'bldgname', 'buildingnamelabel', 'bldgnam
 /** The named places `fetch` saves as clues for `names`: shops, areas and offices, not buildings. */
 export const isPlacesFile = (profile: FileProfile): boolean => /^places\b/i.test(basename(profile.file)) && profile.fields.some((f) => f.name === 'osmId');
 
+const BOUNDARY = /boundar(y|ies)|campus[ _-]?(area|extent|limits?|outline|perimeter)|校界|边界|(校园|校区)(范围|轮廓)/i;
+/** "Building boundaries" are outlines of buildings. */
+const OF_BUILDINGS = /build|bldg|footprint|建筑|楼/i;
+
+/**
+ * Of the files taken for buildings, those that are the campus itself: a few areas around
+ * more than half of the buildings in the other files. Catches boundaries with any name.
+ */
+export function campusOutlines(profiles: FileProfile[]): FileProfile[] {
+	const centres = new Map(
+		profiles.map((profile) => [
+			profile,
+			profile.features.flatMap((feature) => {
+				const box = new BoundsBuilder();
+				for (const position of positionsOf(feature?.geometry as never)) box.add(position);
+				const b = box.toBounds();
+				return b ? [[(b.west + b.east) / 2, (b.south + b.north) / 2] as const] : [];
+			})
+		])
+	);
+	return profiles.filter((profile) => {
+		const { bounds: b, features } = profile;
+		if (!b || features.length > 3) return false;
+		const others = profiles.filter((other) => other !== profile).flatMap((other) => centres.get(other)!);
+		const inside = others.filter(([x, y]) => x > b.west && x < b.east && y > b.south && y < b.north).length;
+		return others.length >= 5 && inside > others.length / 2;
+	});
+}
+
+export const CAMPUS_OUTLINE = both(
+	'像是校园边界，不是建筑；确实是建筑时用 --layer buildings 指定',
+	'this looks like the campus boundary, not a building; if it is a building, say so with --layer buildings'
+);
+
 export function guessLayer(profile: FileProfile): LayerGuess {
 	const total = profile.features.length;
 	const count = (...types: string[]) => types.reduce((sum, type) => sum + (profile.geometryTypes[type] ?? 0), 0);
@@ -62,6 +97,7 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 		};
 	}
 	if (areas >= lines) {
+		if (BOUNDARY.test(name) && !OF_BUILDINGS.test(name)) return { layer: null, reason: CAMPUS_OUTLINE };
 		return HALLWAY.test(name)
 			? { layer: 'hallways', reason: both('面数据，文件名像走廊', 'areas, and the file name suggests hallways') }
 			: { layer: 'buildings', reason: both('面数据', 'areas') };

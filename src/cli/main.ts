@@ -9,6 +9,7 @@
 //   build     display data, routing data and report
 //   validate  JSON Schemas + validateRouteData on a finished data set
 //   site      generate the SvelteKit site (optionally build it)
+//   deploy    write the settings a host needs to publish the site on every push
 //   compare   compare two data sets
 //
 // Exit codes: 0 ok, 1 the data has errors, 2 configuration or usage error, 3 internal error.
@@ -20,6 +21,7 @@ import { runSite } from './site.ts';
 import { runValidate } from './validate.ts';
 import { runFetchCommand } from './fetch.ts';
 import { runCompare } from './compare.ts';
+import { runDeploy } from './deploy.ts';
 import { runCreate } from './create.ts';
 import { runInit } from './init.ts';
 import { runInspect } from './inspect.ts';
@@ -40,6 +42,7 @@ const USAGE: Bilingual = both(
   build                 生成数据和报告
   validate              用 JSON Schema 和 validateRouteData 检查数据
   site                  生成静态地图网站（加 --build 同时构建）
+  deploy <平台>         写好自动部署配置：github（Pages）、vercel、netlify
   compare <A> <B>       比较两份数据：显示、路线文件、规划结果
 
 通用选项：
@@ -83,6 +86,7 @@ Commands:
   build                 Build the data set and its report
   validate              Check a data set with the JSON Schemas and validateRouteData
   site                  Generate the static map site (add --build to build it)
+  deploy <host>         Set up publishing on every push: github (Pages), vercel, netlify
   compare <A> <B>       Compare two data sets: display, routing files, planned routes
 
 Common options:
@@ -117,7 +121,7 @@ Exit codes: 0 ok, 1 the data has errors, 2 configuration or usage error, 3 inter
 `
 );
 
-const COMMANDS = ['create', 'init', 'inspect', 'fetch', 'names', 'build', 'validate', 'site', 'compare'];
+const COMMANDS = ['create', 'init', 'inspect', 'fetch', 'names', 'build', 'validate', 'site', 'deploy', 'compare'];
 
 function parseVars(values: string[] | undefined): Record<string, string> {
 	const vars: Record<string, string> = {};
@@ -184,6 +188,8 @@ async function main(argv: string[]): Promise<number> {
 			return runValidate(common, { data: values.data, bounds: values.bounds });
 		case 'site':
 			return runSite(common, { out: values.out, build: values.build });
+		case 'deploy':
+			return runDeploy(common, positionals[1]);
 		case 'compare':
 			return runCompare(common, positionals.slice(1), { routes: values.routes, sample: values.sample, seed: values.seed, out: values.out });
 		case 'fetch':

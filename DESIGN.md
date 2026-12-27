@@ -406,6 +406,9 @@ campus-map-builder validate [--config path | --data dir]
     只做 Schema + validateRouteData，也能检查别人给的现成数据集
 campus-map-builder fetch [--config path] [--out dir] [--only a,b] [--dry-run]
     抓取配置 fetch 一节列出的数据源（联网只在这个命令里；见 §3.6）
+campus-map-builder deploy <github|vercel|netlify> [--config path]
+    写平台配置和 .gitignore，由平台在每次推送时运行 build 和 site --build（固定本工具的版本，不抓取、不识别新文件）；
+    文件已存在时只换版本号，不是本命令写的就停下；不登录平台、不推送
 campus-map-builder compare <A> <B> [--routes file] [--sample n] [--seed s] [--out dir]
     比对两份数据集：显示数据逐要素、路线文件逐条记录、各自的 Schema 和 validateRouteData 结果、
     两边规划的路线（固定路线文件 + 固定种子的随机建筑对）；写 comparison.md / comparison.json，有差异时退出码 1

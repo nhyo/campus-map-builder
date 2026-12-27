@@ -28,7 +28,7 @@ Map application or static site
 - [Drawing indoor lines](docs/en-US/indoor-lines.md): how to draw the lines indoor navigation needs when there is no ready data.
 - [Configuration reference](docs/en-US/configuration.md): every option of `campus-map.config.json` and how to write mappings.
 - [Routing rules](docs/en-US/rules.md): rule switches, distance thresholds and time estimates.
-- [Deployment](docs/en-US/deployment.md): Vercel, Netlify, GitHub Pages.
+- [Deployment](docs/en-US/deployment.md): publish on every push, or upload to Vercel, Netlify or GitHub Pages.
 - [Design document](DESIGN.md): architecture, data-processing rules, and routing rules.
 - [简体中文 README](README.md): Chinese project documentation.
 
@@ -156,6 +156,14 @@ campus-map-builder validate [--config path] [--data dir] [--bounds south,west,no
 ```
 
 Checks display and routing data against JSON Schema, runs `validateRouteData`, and checks that routes between the buildings can be planned. `--data` validates a copied build directory without requiring the original configuration path. Without `--bounds`, and without the box that `build` saved in the directory, coordinates are checked against the extent of the data itself, and routing coordinates more than about 10 km from the display data are errors; pass `--bounds` for a stricter check.
+
+### `deploy`
+
+```text
+campus-map-builder deploy <github|vercel|netlify> [--config path]
+```
+
+Writes the settings a host needs into the data folder or repository; from then on every push rebuilds and publishes the site. It stops if a file of the config is outside the repository or spelled in another case. See [deployment](docs/en-US/deployment.md#publish-on-every-push).
 
 ### `compare`
 

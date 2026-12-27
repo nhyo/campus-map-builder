@@ -47,7 +47,7 @@ async function findFiles(dir: string, outputDir: string): Promise<Found> {
 }
 
 /** Every file a config names. */
-function configuredFiles(value: unknown, baseDir: string, into = new Set<string>()): Set<string> {
+export function configuredFiles(value: unknown, baseDir: string, into = new Set<string>()): Set<string> {
 	if (value && typeof value === 'object') {
 		for (const [key, inner] of Object.entries(value)) {
 			if (key === 'file' && typeof inner === 'string') into.add(isAbsolute(inner) ? resolve(inner) : resolve(baseDir, inner));
@@ -193,7 +193,7 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 	if (site !== EXIT.ok) return finish(site, [both(`数据已经生成，只有网站没有构建成功。原因见上面 npm 的输出，多半是网络问题。解决后运行 site --build --config ${shown(config)}`, `The data is ready; only the site failed to build. See the npm output above; usually it is the network. Then run site --build --config ${shown(config)}`)]);
 	if (extra.siteBuild) {
 		const siteDir = join(dirname(config), raw.output?.dir ?? 'out', 'site');
-		say(`\n完成。报告：${shown(join(siteDir, '..', 'report.md'))}\n打开网站：npm run preview --prefix "${shown(siteDir)}"`, `\nDone. Report: ${shown(join(siteDir, '..', 'report.md'))}\nOpen the site: npm run preview --prefix "${shown(siteDir)}"`);
+		say(`\n完成。报告：${shown(join(siteDir, '..', 'report.md'))}\n打开网站：npm run preview --prefix "${shown(siteDir)}"\n推送后自动上线：deploy <github|vercel|netlify> --config ${shown(config)}`, `\nDone. Report: ${shown(join(siteDir, '..', 'report.md'))}\nOpen the site: npm run preview --prefix "${shown(siteDir)}"\nPublish it on every push: deploy <github|vercel|netlify> --config ${shown(config)}`);
 	}
 	return finish(EXIT.ok);
 }

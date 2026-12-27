@@ -28,7 +28,7 @@
 - [画室内通道线](docs/zh-CN/indoor-lines.md)：没有现成数据时，自己画出室内导航要用的线。
 - [配置参考](docs/zh-CN/configuration.md)：`campus-map.config.json` 的全部选项和映射写法。
 - [路线规则](docs/zh-CN/rules.md)：规则开关、距离阈值和时间估计。
-- [部署](docs/zh-CN/deployment.md)：Vercel、Netlify、GitHub Pages。
+- [部署](docs/zh-CN/deployment.md)：推送后自动部署，或直接上传到 Vercel、Netlify、GitHub Pages。
 - [设计文档](DESIGN.md)：架构、数据处理规则和路线构建规则。
 - [English README](README.en.md)：英文项目说明。
 
@@ -156,6 +156,14 @@ campus-map-builder validate [--config path] [--data dir] [--bounds south,west,no
 ```
 
 检查显示数据和路线数据的 JSON Schema，执行 `validateRouteData`，并检查建筑之间能否规划出路线。使用 `--data` 可以校验复制到其他位置的生成目录，不需要原始配置路径仍然存在。没有给 `--bounds`、目录里也没有生成时的范围时，按数据自己的范围检查坐标，离显示数据约 10 公里以外的路线坐标算错误；要查得更严，用 `--bounds` 指定。
+
+### `deploy`
+
+```text
+campus-map-builder deploy <github|vercel|netlify> [--config path]
+```
+
+把平台需要的配置写进数据文件夹或仓库，之后每次推送都会重新生成并发布网站。配置用到的文件不在仓库里，或文件名大小写不一致时会停下说明。见[部署](docs/zh-CN/deployment.md#推送后自动部署)。
 
 ### `compare`
 

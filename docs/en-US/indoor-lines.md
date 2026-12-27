@@ -31,7 +31,7 @@ Draw everything in one file and tell the parts apart with `kind`:
 - `floor`: as on the signs in the building, such as `1`, `2` or `B1`. Two buildings may number their floors differently.
 - Draw only where people walk: hallways, links and lobbies. Rooms are not needed.
 - Where you know the doors, add points with `kind` set to `entrance`.
-- Do not draw outdoor paths here; they need a file of their own.
+- Outdoor paths may be drawn in the same file, with `kind` set to `path`. Do not draw them again if you have a file of them: outdoor paths come from one source only.
 
 ## 3. How lines meet
 
@@ -50,7 +50,7 @@ Without vertex snapping, ends rarely meet exactly. Set `"snapEndpointsMeters": 1
 
 ## 4. Add it to the config
 
-Export GeoJSON in WGS 84 (EPSG:4326) as `raw/indoor.geojson` in the campus folder, and run this in the folder above it:
+Export GeoJSON in WGS 84 (EPSG:4326; Shapefile and KML work too) as `raw/indoor.geojson` in the campus folder, and run this in the folder above it:
 
 ```powershell
 campus-map-builder create my-campus

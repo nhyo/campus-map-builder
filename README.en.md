@@ -24,7 +24,7 @@ Map application or static site
 
 ## Documentation
 
-- [Quick start](docs/en-US/quick-start.md): from one GeoJSON file to a site you can deploy.
+- [Quick start](docs/en-US/quick-start.md): from one file of building outlines to a site you can deploy.
 - [Drawing indoor lines](docs/en-US/indoor-lines.md): how to draw the lines indoor navigation needs when there is no ready data.
 - [Configuration reference](docs/en-US/configuration.md): every option of `campus-map.config.json` and how to write mappings.
 - [Routing rules](docs/en-US/rules.md): rule switches, distance thresholds and time estimates.
@@ -42,7 +42,7 @@ Install the command:
 npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.14.0/campus-map-builder-0.14.0.tgz
 ```
 
-Put the GeoJSON files (building outlines, paths and so on) in one folder, and one command makes the site:
+Put the GeoJSON, Shapefile, KML or CSV files (building outlines, paths and so on) in one folder, and one command makes the site:
 
 ```powershell
 campus-map-builder create my-campus --name "My Campus"
@@ -123,7 +123,7 @@ Creates `campus-map.config.json` and never overwrites an existing one. With a pr
 campus-map-builder inspect <file...> [--layer layer] [--write] [--config path]
 ```
 
-Lists the fields of GeoJSON files with how often they are filled and examples, guesses the layer, drafts a mapping and checks that layers share building ids. Files with outdoor paths, entrances, elevators or stairs are recognised as routing data and go in `routing`. `--write` adds the draft to the config; it only fills gaps.
+Lists the fields of map files (GeoJSON, Shapefile, KML, CSV) with how often they are filled and examples, guesses the layer, drafts a mapping and checks that layers share building ids. Files with outdoor paths, entrances, elevators or stairs are recognised as routing data and go in `routing`. `--write` adds the draft to the config; it only fills gaps.
 
 ### `fetch`
 

@@ -6,13 +6,13 @@ import type { Feature } from 'geojson';
 import type { InputSpec, LayerName } from '../config/types.ts';
 import { both, type Bilingual } from '../text.ts';
 import { profileFields, type FileProfile } from './profile.ts';
-import { OUTDOOR, pointRole, type PointRole } from './routing.ts';
-import { HALLWAY, OTHER_LEVEL, isPlacesFile, plain } from './suggest.ts';
+import { OUTDOOR, pointRole, type RoutingRole } from './routing.ts';
+import { BOUNDARY, HALLWAY, OTHER_LEVEL, isPlacesFile, plain } from './suggest.ts';
 
 export type Where = NonNullable<InputSpec['where']>;
 
 export interface Part {
-	use: { layer: LayerName } | { role: PointRole };
+	use: { layer: LayerName } | { role: RoutingRole };
 	/** The features of this kind only. */
 	profile: FileProfile;
 	where: Where;
@@ -26,6 +26,8 @@ export interface Split {
 }
 
 const KIND = ['kind', 'featuretype', 'category', 'type', 'class', '类型', '类别', '种类'];
+/** The layer a KML placemark is in. */
+const FOLDER = 'folder';
 const LINK = /skyway|tunnel|bridge|link|indoor|连廊|连桥|地道|室内/i;
 const BUILDING = /building|outline|footprint|建筑|楼栋|楼宇/i;
 
@@ -35,15 +37,16 @@ const familyOf = (feature: Feature): Family | null => {
 	return type.endsWith('Polygon') ? 'area' : type.endsWith('LineString') ? 'line' : type === 'Point' ? 'point' : null;
 };
 
-function useOf(value: string, family: Family): Part['use'] | 'outdoor' | null {
+function useOf(value: string, family: Family, field: string): Part['use'] | null {
 	if (family === 'point') {
 		const role = pointRole(value);
 		return role && { role };
 	}
-	if (family === 'area') return HALLWAY.test(value) ? { layer: 'hallways' } : BUILDING.test(value) ? { layer: 'buildings' } : null;
+	// Like files, layers of areas are named after anything ("North campus"), and taken for buildings.
+	if (family === 'area') return HALLWAY.test(value) ? { layer: 'hallways' } : BUILDING.test(value) || (field === FOLDER && !BOUNDARY.test(value)) ? { layer: 'buildings' } : null;
 	if (OTHER_LEVEL.test(value)) return { layer: 'differentLevel' };
 	if (HALLWAY.test(value) || LINK.test(value)) return { layer: 'routes' };
-	return OUTDOOR.test(value) ? 'outdoor' : null;
+	return OUTDOOR.test(value) ? { role: 'outdoor' } : null;
 }
 
 /** Null when the file is to be taken as a whole. */
@@ -54,13 +57,20 @@ export function splitKinds(profile: FileProfile): Split | null {
 	const mixed = families.size > 1;
 	// Outlines with a `type` ("Residence Hall") are one layer of buildings.
 	if (!mixed && families.has('area')) return null;
-	for (const name of KIND) {
+	for (const name of [...KIND, FOLDER]) {
 		const field = profile.fields.find((f) => plain(f.name) === name && f.types.length === 1 && f.types[0] === 'string');
 		if (!field) continue;
 		const split = splitBy(profile, field.name);
-		const uses = new Set(split.parts.map(({ use }) => JSON.stringify(use)));
-		// A file of one kind needs no filter, except in `kind`: more kinds are likely to be drawn into it.
-		if (uses.size && (mixed || uses.size > 1 || name === 'kind')) return split;
+		const uses = new Set(split.parts.map(({ use }) => ('layer' in use ? use.layer : use.role)));
+		// A file of one kind needs no filter, except in `kind` and folders: more kinds are likely to be drawn into it.
+		if (name === 'kind' || name === FOLDER) {
+			if (uses.size) return split;
+			continue;
+		}
+		if (uses.size && mixed) return split;
+		// Streets with stairs among them are still one outdoor network.
+		uses.delete('outdoor');
+		if (uses.size > 1) return split;
 	}
 	return null;
 }
@@ -72,18 +82,16 @@ function splitBy(profile: FileProfile, field: string): Split {
 		const value = feature?.properties?.[field];
 		if (typeof value === 'string') families.set(value, (families.get(value) ?? new Set()).add(familyOf(feature)));
 	}
-	const left = new Map<string, { count: number; outdoor: boolean }>();
+	const left = new Map<string, number>();
 	for (const feature of profile.features) {
 		const value = feature?.properties?.[field];
 		const text = typeof value === 'string' ? value : '';
 		// The filter knows only the value, so one value for lines and points cannot be told apart.
 		const own = families.get(text);
 		const family = own?.size === 1 ? [...own][0]! : null;
-		const use = text.trim() && family ? useOf(text, family) : null;
-		if (!use || use === 'outdoor') {
-			const entry = left.get(text) ?? { count: 0, outdoor: use === 'outdoor' };
-			entry.count += 1;
-			left.set(text, entry);
+		const use = text.trim() && family ? useOf(text, family, field) : null;
+		if (!use) {
+			left.set(text, (left.get(text) ?? 0) + 1);
 			continue;
 		}
 		const key = JSON.stringify(use);
@@ -105,9 +113,8 @@ function splitBy(profile: FileProfile, field: string): Split {
 				reason: both(shown.join('、'), shown.join(', '))
 			};
 		}),
-		left: [...left].map(([value, { count, outdoor }]) => {
+		left: [...left].map(([value, count]) => {
 			const what = value.trim() ? `${field} = ${value}` : null;
-			if (outdoor) return both(`${what} 的 ${count} 个要素像室外道路，没有用上：室外道路要单独存一个文件`, `${count} features with ${what} look like outdoor paths and are not used: outdoor paths need a file of their own`);
 			return what
 				? both(`${what} 的 ${count} 个要素认不出是什么，没有用上`, `${count} features with ${what} are of an unknown kind and not used`)
 				: both(`${count} 个要素没有填 ${field}，没有用上`, `${count} features have no ${field} and are not used`);

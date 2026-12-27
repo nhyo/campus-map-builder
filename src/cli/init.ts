@@ -54,7 +54,7 @@ export async function runInit(options: CommonOptions, dir: string | undefined, e
 	print(
 		extra.preset
 			? t(L, `下一步：fetch --config ${shown}，再 build --config ${shown}`, `Next: fetch --config ${shown}, then build --config ${shown}`)
-			: t(L, `下一步：inspect <GeoJSON 文件> --config ${shown} --write`, `Next: inspect <GeoJSON files> --config ${shown} --write`)
+			: t(L, `下一步：inspect <地图文件> --config ${shown} --write`, `Next: inspect <map files> --config ${shown} --write`)
 	);
 	return EXIT.ok;
 }

@@ -6,6 +6,7 @@ import { readdir } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Ajv2020, type ErrorObject } from 'ajv/dist/2020.js';
+import { readDataFile } from '../formats/read.ts';
 import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
 import type { Lang } from '../report/issues.ts';
 import { needsReview, reviewName } from '../names/sources.ts';
@@ -254,7 +255,7 @@ function routingSection(config: BuilderConfig, problems: Bilingual[]): LoadedRou
 
 async function loadLookup(name: string, spec: LookupSpec, held: HeldName[]): Promise<Map<string, unknown>> {
 	if ('values' in spec) return new Map(Object.entries(spec.values));
-	const data = await readJsonFile(spec.file);
+	const data = await readDataFile(spec.file);
 	let rows: unknown[] | null = null;
 	if (Array.isArray(data)) rows = data;
 	else if (isPlainObject(data) && data.type === 'FeatureCollection' && Array.isArray(data.features)) rows = data.features;

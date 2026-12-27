@@ -8,6 +8,7 @@ import { LINE_LAYERS, type InputSpec, type LayerName, type TargetField } from '.
 import { BoundsBuilder, positionsOf } from '../geo/basic.ts';
 import { checkExpression, evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
+import { ROW } from '../formats/read.ts';
 import { profileFields, type FieldProfile, type FileProfile } from './profile.ts';
 
 export type LayerGuess = { layer: LayerName; reason: Bilingual } | { layer: null; reason: Bilingual };
@@ -36,15 +37,16 @@ export const plain = (name: string): string => name.toLowerCase().replace(/[\s_:
 export const HALLWAY = /hall|corridor|circulation|走廊|通道/i;
 export const OTHER_LEVEL = /different.?level|level.?change|stair|ramp|换层|跨层|楼梯|坡道/i;
 
-export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
+// Shapefiles cut field names after ten letters: "BuildingNa", "building_i".
+export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'buildingco', 'buildingnu', 'buildingi', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
 export const ROW_ID = ['featureid', 'segmentid', 'routeid', 'edgeid', 'lineid', 'osmid', 'globalid', 'objectid', 'id', 'fid', 'code', '编号'];
-export const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
-const BUILDING_NAME = ['buildingname', 'bldgname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
+export const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornumbe', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
+const BUILDING_NAME = ['buildingname', 'buildingna', 'bldgname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
 
 /** The named places `fetch` saves as clues for `names`: shops, areas and offices, not buildings. */
 export const isPlacesFile = (profile: FileProfile): boolean => /^places\b/i.test(basename(profile.file)) && profile.fields.some((f) => f.name === 'osmId');
 
-const BOUNDARY = /boundar(y|ies)|campus[ _-]?(area|extent|limits?|outline|perimeter)|校界|边界|(校园|校区)(范围|轮廓)/i;
+export const BOUNDARY = /boundar(y|ies)|campus[ _-]?(area|extent|limits?|outline|perimeter)|校界|边界|(校园|校区)(范围|轮廓)/i;
 /** "Building boundaries" are outlines of buildings. */
 const OF_BUILDINGS = /build|bldg|footprint|建筑|楼/i;
 
@@ -213,10 +215,18 @@ export function suggestFields(layer: LayerName, profiles: FileProfile[]): LayerS
 		// A row id names one building only when the file has one outline per building.
 		const rowId = !floorField && layer === 'buildings' ? byName(fields, ROW_ID).find((f) => f.filled === total && f.distinct === total) : undefined;
 		const ownName = byName(fields, BUILDING_NAME.slice(0, BUILDING_NAME.indexOf('name'))).find((f) => f.filled === total);
+		// Drawn maps (KML) often have a name and nothing else. On a hallway `name` would be the hallway's.
+		const alone = !floorField && layer === 'buildings';
+		const generic = alone ? byName(fields, ['name', '名称']).find((f) => f.filled === total && f.distinct === total) : undefined;
+		const row = alone && profiles.length === 1 ? fields.find((f) => f.name === ROW && f.distinct === total) : undefined;
 		if (rowId) {
 			add('buildingId', rowId.name, both(`${rowId.name} 对每个要素都唯一；前提是每栋建筑只有一个轮廓`, `${rowId.name} is unique per feature; this assumes one outline per building`));
 		} else if (ownName) {
 			add('buildingId', ownName.name, both(`没有建筑编号，用建筑名称 ${ownName.name} 代替`, `no building code; the building name ${ownName.name} stands in`));
+		} else if (generic) {
+			add('buildingId', generic.name, both(`没有建筑编号，用名称 ${generic.name} 代替（每个都不同）`, `no building code; ${generic.name} stands in, as every one is different`));
+		} else if (row) {
+			add('buildingId', row.name, both('没有编号，用文件里的行号代替；前提是每栋建筑只有一个轮廓', 'no code or id: the row number in the file stands in; this assumes one outline per building'));
 		} else {
 			result.open.push({ target: 'buildingId', reason: both('没有找到像建筑编号的字段', 'no field looks like a building code') });
 		}

@@ -96,6 +96,15 @@
 
 `where` 只保留字段等于给定值的要素，数组表示其中任意一个。`layer`、`sourceName`、`url`、`title` 是可选的来源信息，会写进路线数据。
 
+### 文件格式
+
+`file` 可以是 GeoJSON、Shapefile（`.shp`）、KML、KMZ、CSV 或 TSV，`routing.sources` 和 `routing.outdoor`（`"source": "geojson"`）也一样。读进来以后，处理方式和 GeoJSON 相同。
+
+- 各格式都会多出一个 `row` 字段，是文件里的行号（从 1 开始）。没有任何编号时可以用作 `buildingId`，但增删要素后行号会变。
+- **Shapefile**：坐标系取自 `.prj`，结果与 WGS 84 相差不超过约 2 米。换算不准的坐标系（北京 54、西安 80 等）会报错，不会悄悄画偏。没有 `.prj` 时，坐标必须已经是经纬度。属性文字的编码取自 `.cpg` 或 `.dbf`，没有注明时自动判断 UTF-8 和 GBK。字段名最多 10 个字节，长的会被导出软件截断。
+- **KML、KMZ**：地标的名称、说明和扩展数据成为字段 `name`、`description` 和各自的名称，所在的最内层文件夹成为 `folder`。只有网络链接、没有数据的 KML 不能用。
+- **CSV、TSV**：坐标列认 `lng`、`lon`、`longitude`、`经度`、`x` 和 `lat`、`latitude`、`纬度`、`y`，或名为 `WKT`、`geom`、`geometry` 的 WKT 列。所有值都当作文字，编号 `007` 不会变成 `7`；`where` 里也要写成文字。
+
 ### 高德、腾讯、百度的坐标
 
 国内地图服务的坐标是偏移过的，看起来像普通经纬度，叠到地图上会差几百米到一公里多。给这样的文件写上 `crs`，构建时会转换成 WGS 84：
@@ -215,7 +224,7 @@
 }
 ```
 
-`file` 可以是数组、GeoJSON 或对象。前两种要用 `key` 指定键字段，`value` 指定取哪个字段。
+`file` 可以是 CSV 表格、JSON 数组、GeoJSON 或 JSON 对象。除了对象，都要用 `key` 指定键字段，`value` 指定取哪个字段。
 
 ## 路线
 

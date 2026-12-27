@@ -1,4 +1,4 @@
-// What a GeoJSON file contains: geometry types, extent and, per property, its types,
+// What a map file contains: geometry types, extent and, per property, its types,
 // how often it is filled and example values.
 
 import type { Feature, FeatureCollection } from 'geojson';
@@ -6,7 +6,7 @@ import type { Bounds } from '../config/types.ts';
 import { WGS84_NAMES } from '../display/build.ts';
 import { BoundsBuilder, positionsOf } from '../geo/basic.ts';
 import { insideGcjArea } from '../geo/china.ts';
-import { readJsonFile } from '../json-file.ts';
+import { readMapFile } from '../formats/read.ts';
 import { isEmpty } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
 
@@ -26,6 +26,8 @@ export interface FileProfile {
 	geometryTypes: Record<string, number>;
 	bounds: Bounds | null;
 	crs: string | null;
+	/** The projection the file was in, when reading it converted the coordinates to WGS 84. */
+	convertedFrom?: string;
 	fields: FieldProfile[];
 	/** Set for an OSM snapshot (paths and entrances, as `fetch` writes them) instead of GeoJSON. */
 	snapshot?: { ways: number; entrances: number };
@@ -57,8 +59,9 @@ export function profileFields(features: Feature[]): FieldProfile[] {
 
 /** Reads and profiles one file; throws a JsonFileError when it cannot be read. */
 export async function profileFile(file: string): Promise<FileProfile> {
-	const data = (await readJsonFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } }) | null;
+	const data = (await readMapFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } }; convertedFrom?: string }) | null;
 	const profile: FileProfile = { file, features: [], geometryTypes: {}, bounds: null, crs: data?.crs?.properties?.name ?? null, fields: [], problems: [], hints: [] };
+	if (data?.convertedFrom) profile.convertedFrom = data.convertedFrom;
 	const osm = data as { nodes?: Record<string, [number, number]>; ways?: unknown[]; entrances?: unknown[] } | null;
 	if (osm && !data?.type && osm.nodes && typeof osm.nodes === 'object' && Array.isArray(osm.ways)) {
 		profile.snapshot = { ways: osm.ways.length, entrances: osm.entrances?.length ?? 0 };
@@ -98,7 +101,7 @@ export async function profileFile(file: string): Promise<FileProfile> {
 	}
 	const b = profile.bounds;
 	const fromOsm = String((data as { source?: { source?: unknown } }).source?.source ?? '').startsWith('OpenStreetMap') || profile.fields.some((f) => f.name === 'osmId');
-	if (!profile.problems.length && b && !fromOsm && insideGcjArea([b.west, b.south]) && insideGcjArea([b.east, b.north])) {
+	if (!profile.problems.length && b && !fromOsm && !profile.convertedFrom && insideGcjArea([b.west, b.south]) && insideGcjArea([b.east, b.north])) {
 		profile.hints.push(
 			both(
 				'数据如果出自高德、腾讯或百度地图，坐标会偏移几百米以上，文件里看不出来：给这个输入加 "crs": "GCJ-02"（高德、腾讯）或 "BD-09"（百度）',

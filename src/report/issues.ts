@@ -41,7 +41,7 @@ export const WORDING = {
 			'zh-CN': (p) => `无法读取输入文件：${p.reason?.['zh-CN'] ?? p.reason}`,
 			en: (p) => `The input file cannot be read: ${p.reason?.en ?? p.reason}`
 		},
-		fix: { 'zh-CN': () => '检查路径和文件内容（必须是 GeoJSON FeatureCollection）。', en: () => 'Check the path and that the file is a GeoJSON FeatureCollection.' }
+		fix: { 'zh-CN': () => '检查路径和文件内容（GeoJSON FeatureCollection、Shapefile、KML 或带坐标的 CSV）。', en: () => 'Check the path and the file (a GeoJSON FeatureCollection, Shapefile, KML, or CSV with coordinates).' }
 	},
 	crs: {
 		message: {

@@ -96,6 +96,15 @@ Relative paths start at the folder of the config file.
 
 `where` keeps only features whose fields equal the given values; an array means any of them. `layer`, `sourceName`, `url` and `title` are optional provenance, written to the routing data.
 
+### File formats
+
+`file` can be GeoJSON, a Shapefile (`.shp`), KML, KMZ, CSV or TSV, also in `routing.sources` and `routing.outdoor` (`"source": "geojson"`). Once read, they are all handled like GeoJSON.
+
+- Formats other than GeoJSON get a `row` field, the row number in the file from 1. It can serve as `buildingId` when there is no id at all, but changes when features are added or removed.
+- **Shapefile**: the coordinate system comes from the `.prj`; results are within about 2 m of WGS 84. Systems that cannot be converted that well, such as NAD27, are refused rather than drawn in the wrong place. Without a `.prj` the coordinates must be degrees already. The text encoding comes from the `.cpg` or `.dbf`; if neither says, UTF-8 and GBK are recognised. Field names hold 10 bytes; longer ones were cut by the program that wrote the file.
+- **KML, KMZ**: a placemark's name, description and extended data become `name`, `description` and fields of their own, and its innermost folder becomes `folder`. A KML that only holds a network link cannot be used.
+- **CSV, TSV**: coordinate columns are `lng`, `lon`, `longitude` or `x` with `lat`, `latitude` or `y`, or a WKT column named `WKT`, `geom` or `geometry`. Every value is text, so number `007` does not become `7`; write text in `where` too.
+
 ### Coordinates from Amap, Tencent and Baidu
 
 Chinese map services shift their coordinates. They look like ordinary degrees but land a few hundred metres to over a kilometre off. Give such a file a `crs`, and the build converts it to WGS 84:
@@ -215,7 +224,7 @@ In `default.name`, `{code}` is the floor code and `{n}` the number without leadi
 }
 ```
 
-`file` can be an array, a GeoJSON file or an object. For the first two, `key` names the key field and `value` the field to take.
+`file` can be a CSV table, a JSON array, a GeoJSON file or a JSON object. For all but the object, `key` names the key field and `value` the field to take.
 
 ## Routing
 

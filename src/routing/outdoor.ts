@@ -4,7 +4,8 @@
 
 import { ConfigError } from '../config/load.ts';
 import { geometryToWgs84 } from '../geo/china.ts';
-import { readFailure, readJsonFile } from '../json-file.ts';
+import { readMapFile } from '../formats/read.ts';
+import { readFailure } from '../json-file.ts';
 import { both } from '../text.ts';
 import type { Feature, FeatureCollection } from 'geojson';
 import { matchesWhere } from '../display/build.ts';
@@ -57,7 +58,7 @@ export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<Outdoo
 	const problem = (zh: string, en: string) => new ConfigError([both(`routing.outdoor.file：${spec.file}：${zh}`, `routing.outdoor.file: ${spec.file}: ${en}`)]);
 	let data: any;
 	try {
-		data = await readJsonFile(spec.file);
+		data = await readMapFile(spec.file);
 	} catch (error) {
 		const reason = readFailure(error);
 		throw problem(reason['zh-CN'], reason.en);

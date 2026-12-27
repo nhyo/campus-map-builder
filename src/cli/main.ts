@@ -3,7 +3,7 @@
 //
 //   create    all steps at once: from a folder of data to a site
 //   init      write a starter config
-//   inspect   show the fields of GeoJSON files and draft their mapping
+//   inspect   show the fields of map files and draft their mapping
 //   fetch     download the configured sources
 //   names     sort out buildings without a name
 //   build     display data, routing data and report
@@ -34,7 +34,7 @@ const USAGE: Bilingual = both(
 命令：
   create <文件夹>       一步完成：识别文件夹里的数据，生成数据和网站（--name）
   init [目录]           新建 campus-map.config.json（--preset、--name）
-  inspect <文件...>     查看 GeoJSON 的字段并起草映射（--layer、--write）
+  inspect <文件...>     查看地图文件的字段并起草映射（--layer、--write）
   fetch                 抓取配置 fetch 一节列出的数据源
   names                 整理没有名称的 OSM 建筑，核对楼名来源（--write）
   build                 生成数据和报告
@@ -77,7 +77,7 @@ const USAGE: Bilingual = both(
 Commands:
   create <folder>       All steps at once: recognise the data in a folder, build the data and the site (--name)
   init [dir]            Create campus-map.config.json (--preset, --name)
-  inspect <file...>     Show the fields of GeoJSON files and draft their mapping (--layer, --write)
+  inspect <file...>     Show the fields of map files and draft their mapping (--layer, --write)
   fetch                 Download the sources in the config's fetch section
   names                 Sort out OSM buildings without a name and check name sources (--write)
   build                 Build the data set and its report

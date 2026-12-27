@@ -96,17 +96,19 @@ function addRouting(
 	const current = merged.routing?.outdoor;
 	let outdoor = Boolean(current && current.source !== 'none');
 	let outdoorFile = current && current.source !== 'none' ? resolveInput(current.file) : null;
-	for (const { role, source, file } of routing) {
+	for (const { role, source, file, where } of routing) {
 		if (role !== 'outdoor') continue;
 		const path = configPath(baseDir, resolve(file));
-		if (outdoorFile === resolve(file)) {
+		if (outdoorFile === resolve(file) && where && whereMisses(current && 'where' in current ? current.where : undefined, where)) {
+			update.missed.push(missedKinds('routing.outdoor', path, where));
+		} else if (outdoorFile === resolve(file)) {
 			update.kept.push(both('routing.outdoor 已经是这个文件，保持不变', 'routing.outdoor already is this file; left as it is'));
 		} else if (current || outdoorFile) {
 			update.kept.push(both(`routing.outdoor 只能有一个来源，已经设置，没有加入 ${path}`, `routing.outdoor takes one source and is already set; ${path} was not added`));
 		} else if (!lines && !has('buildings') && !merged.routing?.sources?.footprints) {
 			update.kept.push(both(`${path}：规划室外路线还需要建筑轮廓，没有写入；加入建筑后再运行一次`, `${path}: outdoor routes also need building outlines, so it was not added; run this again once there are buildings`));
 		} else {
-			const value = { source, file: path };
+			const value = { source, file: path, ...(where ? { where } : {}) };
 			section().outdoor = value;
 			update.added.push({ path: 'routing.outdoor', value });
 			outdoor = true;

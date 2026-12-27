@@ -261,19 +261,21 @@ describe('files with several kinds', () => {
 	});
 	it('names the features it cannot place', async () => {
 		const s = (await split([...drawn, ...at(10, line, [{ kind: 'path' }, { kind: 'pipe' }, {}]), ...at(20, point, [{ kind: 'hallway' }])]))!;
-		assert.deepEqual(s.left.map((l) => l.en.match(/^\d+ features (with kind = \w+ look|with kind = \w+ are|have no kind)/)?.[0]), [
+		assert.deepEqual(s.left.map((l) => l.en.match(/^\d+ features (with kind = \w+ are|have no kind)/)?.[0]), [
 			'2 features with kind = hallway are',
-			'1 features with kind = path look',
 			'1 features with kind = pipe are',
 			'1 features have no kind'
 		]);
 		assert.equal(uses(s)![0]![0], 'routes');
+		assert.deepEqual(s.parts.find(({ use }) => 'role' in use && use.role === 'outdoor')!.where, { kind: 'path' });
 	});
 	it('leaves files of one kind whole', async () => {
 		assert.equal(await split(features(square, [{ type: 'Residence Hall' }, { type: 'Building' }])), null);
 		assert.equal(await split(features(point, [{ type: 'freight elevator' }, { type: 'passenger elevator' }])), null);
 		assert.equal(await split(features(line, [{ type: 'hallway' }])), null);
 		assert.equal(await split(features(line, [{ kind: 'oak' }])), null);
+		// Outdoor stairs belong to the paths around them.
+		assert.equal(await split(features(line, [{ type: 'sidewalk' }, { type: 'stairs' }])), null);
 		const bare = await profileFile(await file('bare.geojson', [...at(0, line, [{}]), ...at(5, point, [{}])]));
 		assert.equal(splitKinds(bare), null);
 		assert.match(mixedHint(bare)!.en, /add a kind field/);

@@ -342,6 +342,12 @@ my-campus/
 2. `parseRouteData(raw)` → `validateRouteData(data, { bounds, knownSegmentIds, maxSchematicLinkMeters, maxSyntheticLinkMeters })`：`bounds` 用本数据集的；`knownSegmentIds` 用本次生成的显示数据；两个 `max…` 取自配置的 `entranceOutdoorMeters` / `syntheticEntranceOutdoorMeters`。
 3. 错误、警告按 `check` 分组写进同一份报告；`validate` 命令有错误时退出码 1。
 
+### 5.4 其他文件格式
+
+- `src/formats/` 把 Shapefile、KML/KMZ、CSV/TSV 读成 GeoJSON FeatureCollection，之后的代码不区分格式。地图数据用 `readMapFile`，对照表用 `readDataFile`（允许没有坐标）。
+- 解析都是自己写的，只有投影换算用 `proj4`。它没有基准面转换表时会不加提示地按“无偏移”算，所以只放行与 WGS 84 相差约 2 米以内的基准面，或 `.prj` 自带 `TOWGS84` 的；用 pyproj 抽查过 500 多个 EPSG 投影坐标系，最大差 1.3 米。
+- 没有编号的数据补一个 `row`（行号）。KML 的文件夹写进 `folder`，`splitKinds` 用它区分一个文件里的几种数据；名称认不出的面按建筑处理，与单独的文件一致。
+
 ## 6. 网站模板和生成器
 
 - SvelteKit 3 + Svelte 5 + `@sveltejs/adapter-static` 4（全部预渲染）。SvelteKit 3 去掉了 `$lib`，模板用 Node 的 `imports`（`package.json` 里的 `#lib`），可以直接放到 Vercel、Netlify、GitHub Pages。SvelteKit 3 不再读 `svelte.config.js`（会报 `config_file_unsupported`），配置写在 `vite.config` 的 `sveltekit({ adapter, … })` 里，与库相同；`adapter-static` 3.x 只支持 Kit 2，要用 4.x。

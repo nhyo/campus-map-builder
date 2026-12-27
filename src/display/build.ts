@@ -7,7 +7,8 @@ import type { LayerFields, LoadedConfig } from '../config/load.ts';
 import { LAYERS, LINE_LAYERS, type Bounds, type FloorEntry, type LayerName, type Scalar } from '../config/types.ts';
 import { BoundsBuilder, expandBounds, insideBounds, positionsOf, type Position } from '../geo/basic.ts';
 import { geometryToWgs84, type SourceCrs } from '../geo/china.ts';
-import { readFailure, readJsonFile } from '../json-file.ts';
+import { readMapFile } from '../formats/read.ts';
+import { readFailure } from '../json-file.ts';
 import { evaluate, isEmpty, type EvaluationContext, type Expression } from '../mapping/expression.ts';
 import { IssueList, type FeatureRef, type IssueCode, type Severity } from '../report/issues.ts';
 import { both, closest } from '../text.ts';
@@ -243,12 +244,12 @@ async function readLayerFiles(loaded: LoadedConfig, layer: LayerName, grouped: G
 		stats.files += 1;
 		let data: unknown;
 		try {
-			data = (await readJsonFile(input.file));
+			data = await readMapFile(input.file);
 		} catch (error) {
 			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: readFailure(error) });
 			continue;
 		}
-		const fc = data as Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } };
+		const fc = data as Partial<FeatureCollection> & { crs?: { properties?: { name?: string } }; convertedFrom?: string };
 		if (!fc || fc.type !== 'FeatureCollection' || !Array.isArray(fc.features)) {
 			grouped.add('input-read', 'error', layer, input.file, null, undefined, { reason: both('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection') });
 			continue;
@@ -262,6 +263,7 @@ async function readLayerFiles(loaded: LoadedConfig, layer: LayerName, grouped: G
 			stats.input += 1;
 			if (matchesWhere((feature?.properties ?? null) as Record<string, unknown> | null, input.where)) {
 				out.push({ file: input.file, index, feature, crs: input.crs });
+				if (fc.convertedFrom && feature?.geometry) grouped.add('crs-converted', 'info', layer, input.file, { index }, undefined, { crs: fc.convertedFrom }, true);
 			} else {
 				stats.input -= 1;
 			}

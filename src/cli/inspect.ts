@@ -16,10 +16,10 @@ const cut = (value: unknown, max = 40): string => {
 	return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
 
-/** Shows what GeoJSON files contain and drafts their mapping; `--write` adds it to the config. */
+/** Shows what map files contain and drafts their mapping; `--write` adds it to the config. */
 export async function runInspect(options: CommonOptions, files: string[], extra: { layer?: string; write: boolean }): Promise<number> {
 	const L = options.lang;
-	if (!files.length) throw new UsageError(both('inspect 需要至少一个 GeoJSON 文件：inspect <文件...>', 'inspect needs at least one GeoJSON file: inspect <file...>'));
+	if (!files.length) throw new UsageError(both('inspect 需要至少一个地图文件：inspect <文件...>', 'inspect needs at least one map file: inspect <file...>'));
 	const choices: string[] = [...LAYERS, ...ROUTING_ROLES];
 	if (extra.layer && !choices.includes(extra.layer)) {
 		throw new UsageError(both(`--layer 只能是 ${choices.join('、')}`, `--layer must be one of ${choices.join(', ')}`));
@@ -104,6 +104,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 						geometryTypes: profile.geometryTypes,
 						bounds: profile.bounds,
 						crs: profile.crs,
+						convertedFrom: profile.convertedFrom ?? null,
 						layer: split ? null : guess.layer,
 						routing: split ? null : (role?.role ?? null),
 						/** Set for a file that holds several kinds. */
@@ -207,6 +208,7 @@ function printFile(profile: FileProfile, guess: LayerGuess, role: RoleGuess | nu
 	else print(`  ${t(L, `${total} 个要素`, `${total} features`)}${types ? `: ${types}` : ''}`);
 	const b = profile.bounds;
 	if (b) print(`  ${t(L, '范围', 'Extent')}: ${b.south}, ${b.west} – ${b.north}, ${b.east}`);
+	if (profile.convertedFrom) print(`  ${t(L, `坐标系 ${profile.convertedFrom}，已换算成 WGS 84`, `Coordinate system ${profile.convertedFrom}, converted to WGS 84`)}`);
 	for (const problem of profile.problems) print(`  ✗ ${problem[L]}`);
 	for (const hint of profile.hints) print(`  ! ${hint[L]}`);
 	if (split) {

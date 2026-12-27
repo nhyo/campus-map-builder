@@ -2,7 +2,7 @@
 
 [简体中文](../zh-CN/quick-start.md) | **English**
 
-From one GeoJSON file of building outlines to a campus map site you can deploy.
+From one file of building outlines (GeoJSON, Shapefile or KML) to a campus map site you can deploy.
 
 ## 1. Install
 
@@ -34,7 +34,16 @@ npm link
 | `routes` | Indoor network lines on one floor | Lines |
 | `differentLevel` | Network lines that change level | Lines |
 
-At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`. Coordinates from Amap, Tencent or Baidu need no conversion of your own; see the [configuration reference](configuration.md#coordinates-from-amap-tencent-and-baidu).
+At least `buildings` or `routes` is needed. These formats can be used as they are:
+
+| Format | Notes |
+|---|---|
+| GeoJSON | A FeatureCollection in WGS 84 `[longitude, latitude]` |
+| Shapefile | Keep `.shp`, `.dbf` and `.prj` together and name the `.shp` in the config. UTM, State Plane (NAD83), Web Mercator and the like are converted; NAD27 and other old systems need QGIS first |
+| KML, KMZ | From Google Earth, Google My Maps and others. Several kinds of data in one file are told apart by their folder (layer), so name folders "Paths", "Entrances" and so on |
+| CSV, TSV | Points with a longitude and a latitude column (such as entrances), or lines and areas with a WKT column. Save Excel tables as CSV |
+
+Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson file`. For details see the [configuration reference](configuration.md#file-formats). Coordinates from Amap, Tencent or Baidu need no conversion of your own; see the [configuration reference](configuration.md#coordinates-from-amap-tencent-and-baidu).
 
 The data you have decides which routes are possible:
 
@@ -176,7 +185,8 @@ campus-map-builder site --build
 
 | What you see | What to do |
 |---|---|
-| "The coordinate system is …, not WGS 84" | Convert with `ogr2ogr -t_srs EPSG:4326` or QGIS |
+| "….dbf (or .prj) is missing" | Put the files of the Shapefile, all with the same name, side by side |
+| "The coordinate system is …, not WGS 84" or "cannot be converted exactly" | Convert with `ogr2ogr -t_srs EPSG:4326` or QGIS |
 | All buildings are hundreds of metres off the base map | The data probably comes from a Chinese map service; give the input a [`crs`](configuration.md#coordinates-from-amap-tencent-and-baidu) |
 | "Coordinates look swapped" | Fix the data, or set `"normalize": { "fixAxisOrder": true }` |
 | "The mapping reads …, which no feature of this layer has" | The field name is wrong; the report lists the fields there are |

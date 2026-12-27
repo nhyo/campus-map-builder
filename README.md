@@ -24,7 +24,7 @@
 
 ## 文档
 
-- [快速开始](docs/zh-CN/quick-start.md)：从一份 GeoJSON 到可部署的网站。
+- [快速开始](docs/zh-CN/quick-start.md)：从一份建筑轮廓到可部署的网站。
 - [画室内通道线](docs/zh-CN/indoor-lines.md)：没有现成数据时，自己画出室内导航要用的线。
 - [配置参考](docs/zh-CN/configuration.md)：`campus-map.config.json` 的全部选项和映射写法。
 - [路线规则](docs/zh-CN/rules.md)：规则开关、距离阈值和时间估计。
@@ -42,7 +42,7 @@
 npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.14.0/campus-map-builder-0.14.0.tgz
 ```
 
-把建筑轮廓、道路等 GeoJSON 文件放进一个文件夹，一条命令生成网站：
+把建筑轮廓、道路等 GeoJSON、Shapefile、KML 或 CSV 文件放进一个文件夹，一条命令生成网站：
 
 ```powershell
 campus-map-builder create my-campus --name "我的校区"
@@ -123,7 +123,7 @@ campus-map-builder init [dir] [--preset umn] [--name 名称]
 campus-map-builder inspect <file...> [--layer 图层] [--write] [--config path]
 ```
 
-列出 GeoJSON 的字段、非空比例和示例值，猜测图层并起草映射，同时检查各图层的建筑编号是否一致。室外道路、入口、电梯和楼梯的文件会认作路线数据，写进 `routing`。`--write` 把草稿写进配置，只补空缺，不改已有的映射。
+列出地图文件（GeoJSON、Shapefile、KML、CSV）的字段、非空比例和示例值，猜测图层并起草映射，同时检查各图层的建筑编号是否一致。室外道路、入口、电梯和楼梯的文件会认作路线数据，写进 `routing`。`--write` 把草稿写进配置，只补空缺，不改已有的映射。
 
 ### `fetch`
 

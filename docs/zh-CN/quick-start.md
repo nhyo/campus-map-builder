@@ -2,7 +2,7 @@
 
 **简体中文** | [English](../en-US/quick-start.md)
 
-从一份建筑轮廓 GeoJSON 开始，做出一个可以部署的校园地图网站。
+从一份建筑轮廓（GeoJSON、Shapefile 或 KML）开始，做出一个可以部署的校园地图网站。
 
 ## 1. 安装
 
@@ -34,7 +34,16 @@ npm link
 | `routes` | 室内通道线（同一层） | 线 |
 | `differentLevel` | 换层的通道线 | 线 |
 
-至少要有 `buildings` 或 `routes`。文件必须是 GeoJSON FeatureCollection，坐标为 WGS 84 `[经度, 纬度]`。其他格式可以先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp` 转换。高德、腾讯、百度的坐标不用自己转换，见[配置参考](configuration.md#高德腾讯百度的坐标)。
+至少要有 `buildings` 或 `routes`。可以直接使用这些格式：
+
+| 格式 | 说明 |
+|---|---|
+| GeoJSON | FeatureCollection，坐标为 WGS 84 `[经度, 纬度]` |
+| Shapefile | `.shp`、`.dbf`、`.prj` 要放在一起，配置里写 `.shp`。UTM、CGCS2000、Web 墨卡托等坐标自动换算；北京 54、西安 80 要先用 QGIS 转换 |
+| KML、KMZ | Google 地球、Google 我的地图等导出的文件。一个文件里有几种数据时，按文件夹（图层）区分，文件夹名写明“道路”“入口”等 |
+| CSV、TSV | 有经度和纬度两列的点（如入口），或带 WKT 列的线和面。Excel 表格先另存为 CSV |
+
+其他格式先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson 文件` 转换，细节见[配置参考](configuration.md#文件格式)。高德、腾讯、百度的坐标不用自己转换，见[配置参考](configuration.md#高德腾讯百度的坐标)。
 
 能规划哪种路线，取决于有哪些数据：
 
@@ -176,7 +185,8 @@ campus-map-builder site --build
 
 | 现象 | 处理 |
 |---|---|
-| “坐标系是 …，不是 WGS 84” | 用 `ogr2ogr -t_srs EPSG:4326` 或 QGIS 转换 |
+| “缺少 ….dbf（或 .prj）” | 把同名的几个 Shapefile 文件放在一起 |
+| “坐标系是 …，不是 WGS 84”或“不能准确换算” | 用 `ogr2ogr -t_srs EPSG:4326` 或 QGIS 转换 |
 | 建筑整体偏离底图几百米以上 | 数据多半出自国内地图服务，给输入加 [`crs`](configuration.md#高德腾讯百度的坐标) |
 | “坐标顺序疑似写反了” | 修正数据，或设 `"normalize": { "fixAxisOrder": true }` |
 | “映射读取 …，但没有任何要素带这个字段” | 字段名写错了，报告里列出了现有字段 |

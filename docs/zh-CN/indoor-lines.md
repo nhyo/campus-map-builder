@@ -31,7 +31,7 @@
 - `floor`：照楼里的标牌写，例如 `1`、`2`、`B1`。两栋楼的层号可以不同。
 - 只画走廊、连廊和大厅里能走的线，不用画房间。
 - 知道门的位置时，可以加 `kind` 为 `entrance` 的点。
-- 室外道路不要画在这里，要单独存一个文件。
+- 室外道路可以画在同一个文件里，`kind` 写 `path`。已有室外道路文件时不要重复画：室外道路只能有一个来源。
 
 ## 3. 接头怎么画
 
@@ -50,7 +50,7 @@
 
 ## 4. 写进配置
 
-导出 WGS 84（EPSG:4326）的 GeoJSON，存为校园文件夹里的 `raw/indoor.geojson`，在它的上一级运行：
+导出 WGS 84（EPSG:4326）的 GeoJSON（Shapefile 和 KML 也可以），存为校园文件夹里的 `raw/indoor.geojson`，在它的上一级运行：
 
 ```powershell
 campus-map-builder create my-campus

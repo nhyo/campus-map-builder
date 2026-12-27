@@ -2,8 +2,9 @@ import { existsSync, statSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CONFIG_FILE_NAME } from '../config/load.ts';
+import { MAP_FORMATS } from '../formats/read.ts';
 import { profileFile } from '../inspect/profile.ts';
-import { readFailure, readJsonFile } from '../json-file.ts';
+import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
 import { both, type Bilingual } from '../text.ts';
 import { BUILD_INFO_FILE, runBuild } from './build.ts';
 import { EXIT, UsageError, captured, print, t, type CommonOptions } from './common.ts';
@@ -12,7 +13,14 @@ import { runInspect } from './inspect.ts';
 import { runNames } from './names.ts';
 import { runSite } from './site.ts';
 
-const OTHER_FORMATS = new Set(['.shp', '.kml', '.kmz', '.gpkg', '.gpx', '.gdb', '.dxf', '.dwg', '.osm', '.pbf', '.zip']);
+const OTHER_FORMATS = new Set(['.gpkg', '.gpx', '.gdb', '.dxf', '.dwg', '.osm', '.pbf', '.zip', '.rar', '.7z', '.xls', '.xlsx']);
+
+function unreadReason(file: string): Bilingual {
+	const type = extname(file).toLowerCase();
+	if (['.zip', '.rar', '.7z'].includes(type)) return both('是压缩包，先解压', 'an archive; unpack it first');
+	if (type.startsWith('.xls')) return both('Excel 表格，先另存为 CSV', 'an Excel table; save it as CSV first');
+	return both('不支持的格式，先转换成 GeoJSON（QGIS，或 ogr2ogr -t_srs EPSG:4326 out.geojson 文件）', 'format not supported; convert it to GeoJSON first (QGIS, or ogr2ogr -t_srs EPSG:4326 out.geojson file)');
+}
 
 interface Found {
 	files: string[];
@@ -33,7 +41,7 @@ async function findFiles(dir: string, outputDir: string): Promise<Found> {
 			const inner = await findFiles(path, outputDir);
 			found.files.push(...inner.files);
 			found.unread.push(...inner.unread);
-		} else if (type === '.geojson' || type === '.json') found.files.push(path);
+		} else if (type === '.geojson' || type === '.json' || MAP_FORMATS.has(type)) found.files.push(path);
 	}
 	return found;
 }
@@ -92,11 +100,11 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 
 	// What cannot be map data is left out; map data with a mistake in it stops here, before the map lacks a layer.
 	const usable: string[] = [];
-	const skipped: { file: string; reason: Bilingual }[] = unread.map((file) => ({ file, reason: both('不支持的格式，先转换成 GeoJSON（QGIS，或 ogr2ogr -t_srs EPSG:4326 out.geojson 文件）', 'format not supported; convert it to GeoJSON first (QGIS, or ogr2ogr -t_srs EPSG:4326 out.geojson file)') }));
+	const skipped: { file: string; reason: Bilingual }[] = unread.map((file) => ({ file, reason: unreadReason(file) }));
 	const broken: Bilingual[] = [];
 	for (const file of files) {
 		if (file === config) continue;
-		const named = extname(file).toLowerCase() === '.geojson';
+		const named = extname(file).toLowerCase() !== '.json';
 		try {
 			const profile = await profileFile(file);
 			if (!profile.problems.length) usable.push(file);
@@ -106,7 +114,9 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 			} else for (const problem of profile.problems) broken.push(both(`${rel(file)}：${problem['zh-CN']}`, `${rel(file)}: ${problem.en}`));
 		} catch (error) {
 			const reason = readFailure(error);
-			if (named) broken.push(both(`${rel(file)}：${reason['zh-CN']}`, `${rel(file)}: ${reason.en}`));
+			// A list of rooms or names next to the map data.
+			if (error instanceof JsonFileError && error.kind === 'table') skipped.push({ file, reason });
+			else if (named) broken.push(both(`${rel(file)}：${reason['zh-CN']}`, `${rel(file)}: ${reason.en}`));
 		}
 	}
 	const list = () => {
@@ -119,7 +129,7 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 	}
 	if (!usable.length) {
 		list();
-		return finish(EXIT.usage, [both(`${baseDir} 里没有可用的 GeoJSON 文件。至少要有建筑轮廓。`, `${baseDir} holds no usable GeoJSON file. Building outlines are the least it needs.`)]);
+		return finish(EXIT.usage, [both(`${baseDir} 里没有可用的地图文件（GeoJSON、Shapefile、KML、CSV）。至少要有建筑轮廓。`, `${baseDir} holds no usable map file (GeoJSON, Shapefile, KML, CSV). Building outlines are the least it needs.`)]);
 	}
 
 	say('1/3 识别数据', '1/3 Recognising the data');

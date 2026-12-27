@@ -51,6 +51,22 @@ export const WORDING = {
 			en: () => 'Convert to EPSG:4326 first, e.g. ogr2ogr -t_srs EPSG:4326 out.geojson in.geojson, or save as WGS 84 in QGIS.'
 		}
 	},
+	'crs-converted': {
+		message: {
+			'zh-CN': (p) => `${p.count} 个要素的坐标从 ${p.crs} 转换成了 WGS 84。`,
+			en: (p) => `Converted the coordinates of ${p.count} features from ${p.crs} to WGS 84.`
+		}
+	},
+	'crs-outside-area': {
+		message: {
+			'zh-CN': (p) => `配置写明坐标系是 ${p.crs}，但坐标不在它适用的中国范围内，已跳过。`,
+			en: (p) => `The config says ${p.crs}, but the coordinates are outside the area of China it covers; skipped.`
+		},
+		fix: {
+			'zh-CN': () => '核对这个输入的 crs：数据本来就是 WGS 84 时删掉它；也可能是经纬度写反了，或坐标以米为单位。',
+			en: () => 'Check the crs of this input: remove it if the data is WGS 84. The coordinates may also be swapped, or in metres.'
+		}
+	},
 	'empty-layer': {
 		message: { 'zh-CN': () => '这一层没有任何要素（过滤条件之后）。', en: () => 'This layer has no features (after the where filter).' },
 		fix: { 'zh-CN': () => '检查 inputs 里的文件和 where 条件。', en: () => 'Check the files and where filters in inputs.' }

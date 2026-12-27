@@ -118,7 +118,7 @@ export interface SourceSpec {
 export type OutdoorSpec =
 	| { source: 'none' }
 	| { source: 'osm-snapshot'; file: string }
-	| { source: 'geojson'; file: string; where?: InputSpec['where']; name?: string; license?: string };
+	| { source: 'geojson'; file: string; where?: InputSpec['where']; crs?: InputSpec['crs']; name?: string; license?: string };
 
 export interface RoutingConfig {
 	sources?: Partial<Record<SourceKind, SourceSpec>>;

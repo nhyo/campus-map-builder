@@ -34,7 +34,7 @@ npm link
 | `routes` | 室内通道线（同一层） | 线 |
 | `differentLevel` | 换层的通道线 | 线 |
 
-至少要有 `buildings` 或 `routes`。文件必须是 GeoJSON FeatureCollection，坐标为 WGS 84 `[经度, 纬度]`。其他格式可以先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp` 转换。
+至少要有 `buildings` 或 `routes`。文件必须是 GeoJSON FeatureCollection，坐标为 WGS 84 `[经度, 纬度]`。其他格式可以先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp` 转换。高德、腾讯、百度的坐标不用自己转换，见[配置参考](configuration.md#高德腾讯百度的坐标)。
 
 只有建筑轮廓时可以做展示地图，不能做路线。路线数据由 `routes` 或 `differentLevel` 的线生成，室外步道不能代替它们。没有这种数据时，见[画室内通道线](indoor-lines.md)。
 
@@ -129,6 +129,7 @@ campus-map-builder site --build
 | 现象 | 处理 |
 |---|---|
 | “坐标系是 …，不是 WGS 84” | 用 `ogr2ogr -t_srs EPSG:4326` 或 QGIS 转换 |
+| 建筑整体偏离底图几百米以上 | 数据多半出自国内地图服务，给输入加 [`crs`](configuration.md#高德腾讯百度的坐标) |
 | “坐标顺序疑似写反了” | 修正数据，或设 `"normalize": { "fixAxisOrder": true }` |
 | “映射读取 …，但没有任何要素带这个字段” | 字段名写错了，报告里列出了现有字段 |
 | `buildingId 对不上` | 各图层要映射到同一种建筑编号 |

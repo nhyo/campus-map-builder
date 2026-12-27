@@ -6,6 +6,7 @@ import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { LayerFields, LoadedConfig } from '../config/load.ts';
 import { LAYERS, LINE_LAYERS, type Bounds, type FloorEntry, type LayerName, type Scalar } from '../config/types.ts';
 import { BoundsBuilder, expandBounds, insideBounds, positionsOf, type Position } from '../geo/basic.ts';
+import { geometryToWgs84, type SourceCrs } from '../geo/china.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { evaluate, isEmpty, type EvaluationContext, type Expression } from '../mapping/expression.ts';
 import { IssueList, type FeatureRef, type IssueCode, type Severity } from '../report/issues.ts';
@@ -46,6 +47,7 @@ interface SourceFeature {
 	file: string;
 	index: number;
 	feature: Feature;
+	crs?: SourceCrs;
 }
 
 const GEOMETRY_TYPES: Record<LayerName, string[]> = {
@@ -259,7 +261,7 @@ async function readLayerFiles(loaded: LoadedConfig, layer: LayerName, grouped: G
 		fc.features.forEach((feature, index) => {
 			stats.input += 1;
 			if (matchesWhere((feature?.properties ?? null) as Record<string, unknown> | null, input.where)) {
-				out.push({ file: input.file, index, feature });
+				out.push({ file: input.file, index, feature, crs: input.crs });
 			} else {
 				stats.input -= 1;
 			}
@@ -311,6 +313,20 @@ export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBui
 				sources = sources.map((s) => ({ ...s, feature: { ...s.feature, geometry: swapAxes(s.feature.geometry) } }));
 			}
 		}
+		// After the axis check: a swapped position would be shifted by the wrong amount.
+		sources = sources.flatMap((source) => {
+			const { crs, feature, file, index } = source;
+			// Geometry that is missing or of the wrong type is reported below.
+			if (!crs || !feature?.geometry || !GEOMETRY_TYPES[layer].includes(feature.geometry.type)) return [source];
+			const geometry = geometryToWgs84(feature.geometry, crs);
+			if (geometry) {
+				grouped.add('crs-converted', 'info', layer, file, { index }, undefined, { crs }, true);
+				return [{ ...source, feature: { ...feature, geometry } }];
+			}
+			stats[layer].skipped += 1;
+			grouped.add('crs-outside-area', 'error', layer, file, { index }, undefined, { crs });
+			return [];
+		});
 		const fields: LayerFields = loaded.fields[layer];
 		const isLine = LINE_LAYERS.has(layer);
 		const fixes: GeometryFixes = { duplicates: 0, closedRings: 0, extraDimensions: 0 };

@@ -71,6 +71,7 @@ export async function runInspect(options: CommonOptions, files: string[], extra:
 						layer: guess.layer,
 						layerReason: guess.reason[L],
 						problems: profile.problems.map((p) => p[L]),
+						hints: profile.hints.map((h) => h[L]),
 						fields: profile.fields
 					})),
 					suggestions: suggestions.map((s) => ({
@@ -146,6 +147,7 @@ function printFile(profile: FileProfile, guess: LayerGuess, L: CommonOptions['la
 	const b = profile.bounds;
 	if (b) print(`  ${t(L, '范围', 'Extent')}: ${b.south}, ${b.west} – ${b.north}, ${b.east}`);
 	for (const problem of profile.problems) print(`  ✗ ${problem[L]}`);
+	for (const hint of profile.hints) print(`  ! ${hint[L]}`);
 	if (!profile.problems.length) print(`  ${t(L, '图层', 'Layer')}: ${guess.layer ?? t(L, '不加入显示图层', 'not a display layer')} (${guess.reason[L]})`);
 	if (profile.fields.length) {
 		const width = Math.min(32, Math.max(...profile.fields.map((f) => f.name.length)));

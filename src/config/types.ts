@@ -1,6 +1,7 @@
 import type { ExpressionInput } from '../mapping/expression.ts';
 import type { RoutingConfig } from '../routing/settings.ts';
 import type { FetchConfig } from '../fetch/run.ts';
+import type { SourceCrs } from '../geo/china.ts';
 
 /** The four display layers consumed by a campus map application. */
 export const LAYERS = ['buildings', 'hallways', 'routes', 'differentLevel'] as const;
@@ -28,6 +29,8 @@ export interface InputSpec {
 	file: string;
 	/** Keep only features whose properties equal these values (an array means any of them). */
 	where?: Record<string, Scalar | Scalar[]>;
+	/** The file's coordinates are shifted: convert them to WGS 84 (default: they are WGS 84). */
+	crs?: SourceCrs;
 	/** Provenance written to the routing data: layer name (default: file name), source text, URL, title. */
 	layer?: string;
 	sourceName?: string;

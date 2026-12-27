@@ -5,6 +5,7 @@ import type { Feature, FeatureCollection } from 'geojson';
 import type { Bounds } from '../config/types.ts';
 import { WGS84_NAMES } from '../display/build.ts';
 import { BoundsBuilder, positionsOf } from '../geo/basic.ts';
+import { insideGcjArea } from '../geo/china.ts';
 import { readJsonFile } from '../json-file.ts';
 import { isEmpty } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
@@ -28,6 +29,8 @@ export interface FileProfile {
 	fields: FieldProfile[];
 	/** Reasons why build would refuse the file. */
 	problems: Bilingual[];
+	/** What to check although build would accept the file. */
+	hints: Bilingual[];
 }
 
 const typeName = (value: unknown): string => (Array.isArray(value) ? 'array' : typeof value);
@@ -53,7 +56,7 @@ export function profileFields(features: Feature[]): FieldProfile[] {
 /** Reads and profiles one file; throws a JsonFileError when it cannot be read. */
 export async function profileFile(file: string): Promise<FileProfile> {
 	const data = (await readJsonFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } } }) | null;
-	const profile: FileProfile = { file, features: [], geometryTypes: {}, bounds: null, crs: data?.crs?.properties?.name ?? null, fields: [], problems: [] };
+	const profile: FileProfile = { file, features: [], geometryTypes: {}, bounds: null, crs: data?.crs?.properties?.name ?? null, fields: [], problems: [], hints: [] };
 	if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)) {
 		profile.problems.push(both('不是 GeoJSON FeatureCollection', 'not a GeoJSON FeatureCollection'));
 		return profile;
@@ -81,6 +84,16 @@ export async function profileFile(file: string): Promise<FileProfile> {
 		profile.problems.push(both('坐标不是经纬度（像是以米为单位的投影坐标），要先转换成 WGS 84（EPSG:4326）', 'the coordinates are not degrees (they look projected, in metres); convert to WGS 84 (EPSG:4326) first'));
 	} else if (latitudeBeyond90) {
 		profile.problems.push(both('坐标顺序像是 [纬度, 经度]：修正数据，或设 normalize.fixAxisOrder: true', 'the coordinates look like [lat, lng]: fix the data, or set normalize.fixAxisOrder: true'));
+	}
+	const b = profile.bounds;
+	const fromOsm = String((data as { source?: { source?: unknown } }).source?.source ?? '').startsWith('OpenStreetMap') || profile.fields.some((f) => f.name === 'osmId');
+	if (!profile.problems.length && b && !fromOsm && insideGcjArea([b.west, b.south]) && insideGcjArea([b.east, b.north])) {
+		profile.hints.push(
+			both(
+				'数据如果出自高德、腾讯或百度地图，坐标会偏移几百米以上，文件里看不出来：给这个输入加 "crs": "GCJ-02"（高德、腾讯）或 "BD-09"（百度）',
+				'if the data comes from Amap, Tencent or Baidu maps, it is shifted by hundreds of metres, which the file does not show: give this input "crs": "GCJ-02" (Amap, Tencent) or "BD-09" (Baidu)'
+			)
+		);
 	}
 	return profile;
 }

@@ -34,7 +34,7 @@ npm link
 | `routes` | Indoor network lines on one floor | Lines |
 | `differentLevel` | Network lines that change level | Lines |
 
-At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`.
+At least `buildings` or `routes` is needed. Files must be GeoJSON FeatureCollections in WGS 84 `[longitude, latitude]`. Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson in.shp`. Coordinates from Amap, Tencent or Baidu need no conversion of your own; see the [configuration reference](configuration.md#coordinates-from-amap-tencent-and-baidu).
 
 Building outlines alone make a display map, not routes. Routing data is built from the lines in `routes` or `differentLevel`; outdoor paths cannot replace them. If you have no such data, see [drawing indoor lines](indoor-lines.md).
 
@@ -129,6 +129,7 @@ campus-map-builder site --build
 | What you see | What to do |
 |---|---|
 | "The coordinate system is …, not WGS 84" | Convert with `ogr2ogr -t_srs EPSG:4326` or QGIS |
+| All buildings are hundreds of metres off the base map | The data probably comes from a Chinese map service; give the input a [`crs`](configuration.md#coordinates-from-amap-tencent-and-baidu) |
 | "Coordinates look swapped" | Fix the data, or set `"normalize": { "fixAxisOrder": true }` |
 | "The mapping reads …, which no feature of this layer has" | The field name is wrong; the report lists the fields there are |
 | Layers "do not share building ids" | Map every layer to the same building code |

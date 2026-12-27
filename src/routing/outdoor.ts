@@ -3,6 +3,7 @@
 // disconnected indoor parts.
 
 import { ConfigError } from '../config/load.ts';
+import { geometryToWgs84 } from '../geo/china.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { both } from '../text.ts';
 import type { Feature, FeatureCollection } from 'geojson';
@@ -89,7 +90,11 @@ export async function loadOutdoor(spec: OutdoorSpec | undefined): Promise<Outdoo
 	const ways: OutdoorWays['ways'] = [];
 	fc.features.forEach((feature: Feature, index) => {
 		if (!matchesWhere((feature.properties ?? {}) as Record<string, unknown>, spec.where)) return;
-		linesOf(feature.geometry as never).forEach((line, part) => {
+		const geometry = spec.crs && feature.geometry ? geometryToWgs84(feature.geometry, spec.crs) : feature.geometry;
+		if (spec.crs && feature.geometry && !geometry) {
+			throw problem(`第 ${index + 1} 个要素不在 ${spec.crs} 适用的中国范围内，请核对 routing.outdoor.crs`, `feature ${index + 1} is outside the area of China that ${spec.crs} covers; check routing.outdoor.crs`);
+		}
+		linesOf(geometry as never).forEach((line, part) => {
 			if (line.length < 2) return;
 			const p = feature.properties ?? {};
 			ways.push({ id: `${p.id ?? feature.id ?? index + 1}${part ? `-${part}` : ''}`, nodes: line.map(vertex), highway: String(p.highway ?? 'path') });

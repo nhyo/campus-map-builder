@@ -5,6 +5,7 @@ import { basename, extname } from 'node:path';
 import type { Feature, FeatureCollection, Geometry } from 'geojson';
 import type { LoadedConfig, LoadedSource } from '../config/load.ts';
 import { WGS84_NAMES, matchesWhere } from '../display/build.ts';
+import { geometryToWgs84 } from '../geo/china.ts';
 import { readFailure, readJsonFile } from '../json-file.ts';
 import { both } from '../text.ts';
 import { evaluate, isEmpty, type EvaluationContext } from '../mapping/expression.ts';
@@ -106,13 +107,16 @@ async function readSource(
 		}
 		const skipped = new Map<string, number[]>();
 		const skip = (reason: string, index: number) => skipped.set(reason, [...(skipped.get(reason) ?? []), index]);
+		const outside: { index: number }[] = [];
 		let count = 0;
 		let newest: string | undefined;
 		data.features.forEach((feature: Feature, index) => {
 			const properties = (feature?.properties ?? {}) as Record<string, unknown>;
 			if (!matchesWhere(properties, input.where)) return;
 			if (!feature?.geometry) return skip('no geometry', index);
-			const evalInput = { properties, geometry: feature.geometry };
+			const geometry = input.crs ? geometryToWgs84(feature.geometry, input.crs) : feature.geometry;
+			if (!geometry) return void outside.push({ index });
+			const evalInput = { properties, geometry };
 			const fields: Record<string, unknown> = {};
 			for (const [name, expr] of Object.entries(source.fields)) {
 				const { value } = evaluate(expr, evalInput, context);
@@ -129,11 +133,14 @@ async function readSource(
 				kind,
 				objectId,
 				layer,
-				geometry: feature.geometry,
+				geometry,
 				fields,
 				provenance: provenanceOf(input, objectId, convertedAt, fields.updatedAt)
 			});
 		});
+		const at = { layer: `routing.${kind}`, file: input.file };
+		if (input.crs && count) issues.add({ code: 'crs-converted', severity: 'info', autoFixed: true, ...at, params: { crs: input.crs, count } });
+		if (outside.length) issues.add({ code: 'crs-outside-area', severity: 'error', ...at, features: outside, params: { crs: input.crs } });
 		for (const [reason, indexes] of skipped) {
 			issues.add({
 				code: 'routing-source-skipped',

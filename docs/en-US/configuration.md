@@ -96,6 +96,23 @@ Relative paths start at the folder of the config file.
 
 `where` keeps only features whose fields equal the given values; an array means any of them. `layer`, `sourceName`, `url` and `title` are optional provenance, written to the routing data.
 
+### Coordinates from Amap, Tencent and Baidu
+
+Chinese map services shift their coordinates. They look like ordinary degrees but land a few hundred metres to over a kilometre off. Give such a file a `crs`, and the build converts it to WGS 84:
+
+```json
+{
+  "inputs": {
+    "buildings": [{ "file": "raw/areas.geojson", "crs": "BD-09" }]
+  }
+}
+```
+
+- `GCJ-02`: Amap and Tencent. `BD-09`: Baidu. Without `crs` the file is taken as WGS 84.
+- It is set per file, and also works for the inputs of `routing.sources` and for `routing.outdoor` (`geojson`). Coordinates in the config itself, such as `bounds`, are always WGS 84.
+- The file does not show which system it uses. If unsure, leave `crs` out, generate the site and compare with the base map: a few hundred metres off is most likely GCJ-02, about a kilometre BD-09. Check again after setting it.
+- The published formulas are approximate: fine for a map and campus routes, not for surveying. Baidu's metre coordinates (BD-09MC) must be turned into degrees first.
+
 ## Mapping
 
 | Target | Needed | Meaning |

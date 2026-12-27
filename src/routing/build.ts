@@ -120,6 +120,10 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	let outdoor = null;
 	try {
 		outdoor = await loadOutdoor(routing.config.outdoor);
+		const spec = routing.config.outdoor;
+		if (outdoor?.kind === 'geojson' && spec?.source === 'geojson' && spec.crs) {
+			issues.add({ code: 'crs-converted', severity: 'info', autoFixed: true, layer: 'routing.outdoor', file: spec.file, params: { crs: spec.crs, count: outdoor.ways.length } });
+		}
 	} catch (error) {
 		issues.add({ code: 'input-read', severity: 'error', layer: 'routing.outdoor', params: { reason: (error as Error).message } });
 	}

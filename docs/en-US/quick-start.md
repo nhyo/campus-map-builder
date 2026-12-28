@@ -9,7 +9,7 @@ From one file of building outlines (GeoJSON, Shapefile or KML) to a campus map s
 Needs Node.js 24 or later.
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.16.1/campus-map-builder-0.16.1.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.17.0/campus-map-builder-0.17.0.tgz
 ```
 
 The `campus-map-builder` command then works in any folder. All versions are under [Releases](https://github.com/nhyo/campus-map-builder/releases).

@@ -1,8 +1,6 @@
 // ESRI Shapefiles: the geometry in .shp, the attributes in .dbf, the coordinate system in
 // .prj and the text encoding in .cpg, all with the same name.
 
-import { readFile, readdir } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
 import type { Feature, Geometry, Position } from 'geojson';
 import { positionsOf } from '../geo/basic.ts';
 import { JsonFileError } from '../json-file.ts';
@@ -118,13 +116,12 @@ function readAttributes(dbf: Buffer, cpg: string | null): (Record<string, unknow
 const mapped = (node: unknown, convert: (p: Position) => Position): unknown =>
 	Array.isArray(node) ? (typeof node[0] === 'number' ? convert(node as Position) : node.map((inner) => mapped(inner, convert))) : node;
 
-export async function readShapefile(path: string, shp: Buffer): Promise<MapData> {
-	const name = basename(path, extname(path));
-	const files = await readdir(dirname(path));
+/** `files`: the names in the folder of the .shp, which is `name`.shp. */
+export async function readShapefile(name: string, shp: Buffer, files: string[], open: (file: string) => Promise<Buffer>): Promise<MapData> {
 	const beside = async (type: string): Promise<Buffer | null> => {
 		// Copied from Windows, the parts may differ in case.
 		const file = files.find((f) => f === name + type) ?? files.find((f) => f.toLowerCase() === (name + type).toLowerCase());
-		return file ? readFile(join(dirname(path), file)) : null;
+		return file ? open(file) : null;
 	};
 	const [dbf, prj, cpg] = [await beside('.dbf'), await beside('.prj'), await beside('.cpg')];
 	const geometries = readGeometries(shp);

@@ -1,13 +1,12 @@
 // Recognises the files that routes need and the map does not draw: outdoor paths and the
 // points of entrances, elevators and stairs. Like the layer drafts, a guess to check.
 
-import { basename } from 'node:path';
 import type { Feature } from 'geojson';
 import { evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { coordKey, linesOf } from '../routing/geometry.ts';
 import { both, type Bilingual } from '../text.ts';
 import type { InputSpec } from '../config/types.ts';
-import type { FileProfile } from './profile.ts';
+import { nameOf, type FileProfile } from './profile.ts';
 import { BUILDING_ID, FLOOR, ROW_ID, byName, plain, suggestFields } from './suggest.ts';
 
 export const POINT_ROLES = ['entrances', 'elevators', 'stairs'] as const;
@@ -52,7 +51,7 @@ export function guessRole(profile: FileProfile): RoleGuess | null {
 	if (profile.snapshot) return { role: 'outdoor', reason: both('fetch 写出的 OSM 道路快照', 'the OSM snapshot of paths that fetch writes') };
 	const total = profile.features.length;
 	const count = (type: string) => (profile.geometryTypes[type] ?? 0) + (profile.geometryTypes[`Multi${type}`] ?? 0);
-	const name = basename(profile.file);
+	const name = nameOf(profile);
 	const mostly = (field: string) => (profile.fields.find((f) => f.name === field)?.filled ?? 0) >= total / 2;
 	if (!total) return null;
 	if (count('LineString') === total) {
@@ -71,6 +70,8 @@ export function guessRole(profile: FileProfile): RoleGuess | null {
 
 const ENTRANCE_NAME = ['entrancename', 'doorname', 'name', '入口名称', '名称', 'title', 'label'];
 const ACCESSIBLE = ['accessible', 'isaccessible', 'accessibility', 'ada', 'adaaccessible', 'isada', 'wheelchair', 'wheelchairaccessible', 'stepfree', '无障碍', '是否无障碍'];
+/** A pattern for the config, which has no flags. */
+const ACCESSIBLE_NAME = '^(?!.*([Nn]ot |[Nn]on[- ]?|非|不)(ADA|[Aa]ccessible|[Ww]heelchair|无障碍)).*((^|[^A-Za-z])(ADA|[Aa]ccessible|[Ww]heelchair)([^a-z]|$)|无障碍|轮椅).*$';
 const YES = new Set(['yes', 'y', 'true', 't', '1', 'accessible', 'ada', 'designated', '是', '有', '无障碍']);
 const NO = new Set(['no', 'n', 'false', 'f', '0', 'notaccessible', 'inaccessible', 'nonada', '否', '无', '没有']);
 
@@ -100,6 +101,12 @@ export function suggestRouting(role: RoutingRole, profile: FileProfile): Routing
 			if (!map) continue;
 			result.fields.push({ target: 'accessible', expression: { field: field.name, map }, reason: both(`字段名 ${field.name} 和它的值；认不出的值按“未知”处理`, `the field name ${field.name} and its values; values not recognised count as unknown`), uncovered: total - field.filled });
 			break;
+		}
+		// "North ADA Entrance": the name says it.
+		const words = new RegExp(ACCESSIBLE_NAME);
+		if (nameField && !result.fields.some((f) => f.target === 'accessible') && features.some((f) => words.test(String(f?.properties?.[nameField.name] ?? '')))) {
+			const uncovered = features.filter((f) => !words.test(String(f?.properties?.[nameField.name] ?? ''))).length;
+			result.fields.push({ target: 'accessible', expression: { field: nameField.name, match: ACCESSIBLE_NAME, map: { '*': true }, default: 'unknown' }, reason: both(`${nameField.name} 里写着 ADA、无障碍等字样`, `${nameField.name} says ADA, accessible or the like`), uncovered });
 		}
 	} else {
 		// Same rules as for indoor lines: the building and floor must be in the data.

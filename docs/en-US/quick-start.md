@@ -39,8 +39,8 @@ At least `buildings` or `routes` is needed. These formats can be used as they ar
 | Format | Notes |
 |---|---|
 | GeoJSON | A FeatureCollection in WGS 84 `[longitude, latitude]` |
-| Shapefile | Keep `.shp`, `.dbf` and `.prj` together and name the `.shp` in the config. UTM, State Plane (NAD83), Web Mercator and the like are converted; NAD27 and other old systems need QGIS first |
-| KML, KMZ | From Google Earth, Google My Maps and others. Several kinds of data in one file are told apart by their folder (layer), so name folders "Paths", "Entrances" and so on |
+| Shapefile | Keep `.shp`, `.dbf` and `.prj` together and name the `.shp` in the config. UTM, State Plane (NAD83), Web Mercator and the like are converted; NAD27 and other old systems need QGIS first. A `.zip` need not be unpacked: one file of data per archive |
+| KML, KMZ | From Google Earth, Google My Maps and others. Several kinds of data in one file are told apart by their folder (layer), so name folders "Paths", "Entrances" and so on. Parking lots, lawns and the like are not taken as buildings; buildings marked only as points have no outline, which has to be fetched (see below) |
 | CSV, TSV | Points with a longitude and a latitude column (such as entrances), or lines and areas with a WKT column. Save Excel tables as CSV |
 
 Convert other formats first, with QGIS or `ogr2ogr -t_srs EPSG:4326 out.geojson file`. For details see the [configuration reference](configuration.md#file-formats). Coordinates from Amap, Tencent or Baidu need no conversion of your own; see the [configuration reference](configuration.md#coordinates-from-amap-tencent-and-baidu).

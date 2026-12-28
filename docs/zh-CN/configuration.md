@@ -98,11 +98,11 @@
 
 ### 文件格式
 
-`file` 可以是 GeoJSON、Shapefile（`.shp`）、KML、KMZ、CSV 或 TSV，`routing.sources` 和 `routing.outdoor`（`"source": "geojson"`）也一样。读进来以后，处理方式和 GeoJSON 相同。
+`file` 可以是 GeoJSON、Shapefile（`.shp`）、KML、KMZ、CSV、TSV，或只装着其中一份数据的 `.zip`，`routing.sources` 和 `routing.outdoor`（`"source": "geojson"`）也一样。读进来以后，处理方式和 GeoJSON 相同。
 
 - 各格式都会多出一个 `row` 字段，是文件里的行号（从 1 开始）。没有任何编号时可以用作 `buildingId`，但增删要素后行号会变。
 - **Shapefile**：坐标系取自 `.prj`，结果与 WGS 84 相差不超过约 2 米。换算不准的坐标系（北京 54、西安 80 等）会报错，不会悄悄画偏。没有 `.prj` 时，坐标必须已经是经纬度。属性文字的编码取自 `.cpg` 或 `.dbf`，没有注明时自动判断 UTF-8 和 GBK。字段名最多 10 个字节，长的会被导出软件截断。
-- **KML、KMZ**：地标的名称、说明和扩展数据成为字段 `name`、`description` 和各自的名称，所在的最内层文件夹成为 `folder`。只有网络链接、没有数据的 KML 不能用。
+- **KML、KMZ**：地标的名称、说明和扩展数据成为字段 `name`、`description` 和各自的名称，所在的最内层文件夹成为 `folder`；文件夹有几层时，`folderPath` 是完整的一串（如 `停车场 / 教工 / P25`）。只有网络链接、没有数据的 KML 不能用。
 - **CSV、TSV**：坐标列认 `lng`、`lon`、`longitude`、`经度`、`x` 和 `lat`、`latitude`、`纬度`、`y`，或名为 `WKT`、`geom`、`geometry` 的 WKT 列。所有值都当作文字，编号 `007` 不会变成 `7`；`where` 里也要写成文字。
 
 ### 高德、腾讯、百度的坐标
@@ -425,7 +425,7 @@ OSM 已有的名称也可能过时或写错。把学校公布的楼名单写进 
 | `theme` | 蓝灰配琥珀 | 颜色：`primary`、`onPrimary`、`accent`、`buildingOutline`、`hallwayFill`、`hallwayOutline`、`routeModes` |
 | `tiles` | OpenStreetMap | `url`、`attribution`、`maxNativeZoom` |
 | `bounds` | `"auto"` | 地图可移动的范围，`null` 表示不限 |
-| `center` | `"auto"` | `[纬度, 经度]` |
+| `center` | `"auto"` | `[纬度, 经度]`；`"auto"` 是数据的正中，数据包含多个校区时是建筑最密的地方 |
 | `initialZoom`、`minZoom`、`maxZoom` | 16、14、22 | 缩放级别 |
 | `controls` | `true` | `legend`、`zoom`、`modeToggle`、`modeBadge`。没有室内图层时，`legend` 和 `modeBadge` 默认为 `false` |
 | `startInNetworkMode` | `true` | 打开时显示网络图层 |

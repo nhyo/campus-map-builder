@@ -264,7 +264,7 @@ my-campus/
 4. **共享端点**：同楼层不同建筑 → `building-connection`（`inferred`，规则写进 `connectionMethod`）；楼层编码不同 → 先找楼层转换点（`floorNameChangeMeters`）、再找同一电梯、都没有则建占位转换节点（`transition.type: 'unknown'`，`needsManualReview`）。
 5. **同楼互通**（开关 `sameBuildingConnected`，见 §5.2 的说明）：同一建筑内不连通的部分按最近点对连接，跨楼层经 `same-building` 转换节点，`schematicGeometry: true`。
 6. **垂直连接**：电梯点按 `elevatorClusterMeters` 聚类成一个连接；楼梯（线或点）按 `stairClusterMeters`；“电梯和楼梯服务本楼所有楼层”规则可关，关掉时只用数据里写明的楼层（`floors` 字段）。
-7. **入口**：入口点在建筑轮廓上或 `entranceBuildingMeters` 内 → 属于该建筑；接到本楼最近的通道节点，以及 `entranceOutdoorMeters` 内最近的室外路网顶点。
+7. **入口**：入口点在建筑轮廓上或 `entranceBuildingMeters` 内 → 属于该建筑；自备数据的入口再放宽到 `entranceNearestMeters`，但要明显比其他楼近；接到本楼最近的通道节点，以及 `entranceOutdoorMeters` 内最近的室外路网顶点。
 8. **推定入口**（开关 `syntheticEntrances`）：有轮廓或通道节点、没有入口的建筑，取轮廓离室外路最近的点（≤ `syntheticEntranceOutdoorMeters`），`synthetic: true`。
 9. **室外路网**：
    - `osm-snapshot`：读 `ways.json`（库脚本的快照格式）；
@@ -346,7 +346,8 @@ my-campus/
 
 - `src/formats/` 把 Shapefile、KML/KMZ、CSV/TSV 读成 GeoJSON FeatureCollection，之后的代码不区分格式。地图数据用 `readMapFile`，对照表用 `readDataFile`（允许没有坐标）。
 - 解析都是自己写的，只有投影换算用 `proj4`。它没有基准面转换表时会不加提示地按“无偏移”算，所以只放行与 WGS 84 相差约 2 米以内的基准面，或 `.prj` 自带 `TOWGS84` 的；用 pyproj 抽查过 500 多个 EPSG 投影坐标系，最大差 1.3 米。
-- 没有编号的数据补一个 `row`（行号）。KML 的文件夹写进 `folder`，`splitKinds` 用它区分一个文件里的几种数据；名称认不出的面按建筑处理，与单独的文件一致。
+- 没有编号的数据补一个 `row`（行号）。KML 的文件夹写进 `folder`，`splitKinds` 用它区分一个文件里的几种数据；名称认不出的面按建筑处理，与单独的文件一致；自己的文件夹名认不出时看外层的，停车场、草坪等不算建筑。
+- `.zip` 里只能有一份地图数据，不解压到磁盘。没有图形的行跳过并给出警告；整层都没有图形才是错误。
 
 ## 6. 网站模板和生成器
 

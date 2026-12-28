@@ -72,6 +72,18 @@ export class BoundsBuilder {
 }
 
 /** Grows a box by a margin in metres on every side (east-west at the box's widest latitude). */
+/** The one of these points with the most others within `meters`: a place worth opening the map on. */
+export function busiestPoint(points: Position[], meters: number): Position | null {
+	let best: Position | null = null;
+	let most = -1;
+	for (const point of points) {
+		let near = 0;
+		for (const other of points) if (Math.abs(other[1]! - point[1]!) * METERS_PER_DEGREE_LAT <= meters && localDistance(point, other) <= meters) near += 1;
+		if (near > most) [best, most] = [point, near];
+	}
+	return best;
+}
+
 export function expandBounds(bounds: Bounds, meters: number): Bounds {
 	const dLat = meters / METERS_PER_DEGREE_LAT;
 	const widestLat = Math.max(Math.abs(bounds.south), Math.abs(bounds.north));

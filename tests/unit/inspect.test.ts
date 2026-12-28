@@ -95,6 +95,10 @@ describe('suggestFields', () => {
 		assert.equal(expressionOf(s, 'floor'), 'Level');
 		assert.equal(expressionOf(s, 'featureId'), 'OBJECTID');
 	});
+	it('lets the name stand in for a missing code', async () => {
+		const s = await draft('b.geojson', features(square, [{ buildnum: '7', buildname: 'Hall' }, { buildnum: '', buildname: 'Annex' }]));
+		assert.deepEqual([expressionOf(s, 'buildingId'), expressionOf(s, 'buildingName')], [{ firstOf: ['buildnum', 'buildname'] }, 'buildname']);
+	});
 	it('does not take the OpenStreetMap building type for a building id', async () => {
 		const s = await draft('osm.geojson', features(square, [
 			{ building: 'yes', osmId: 'way/1', name: 'Library' },
@@ -202,6 +206,14 @@ describe('routing data', () => {
 		assert.equal(s.objectId, 'id');
 		assert.deepEqual((await inspect('doors2.geojson', features(point, [{ ADA: 'ask' }])))!.fields, []);
 	});
+	it('reads accessibility from the names when there is no field for it', async () => {
+		const s = (await inspect('doors.geojson', features(point, [{ name: 'North ADA Entrance' }, { name: 'South Entrance' }, { name: '东门（无障碍）' }, { name: 'Canada House' }, { name: 'West, not accessible' }])))!;
+		const { expression, uncovered } = s.fields.find((f) => f.target === 'accessible')!;
+		const value = (name: string) => evaluate(checkExpression(expression, 'x'), { properties: { name } }).value;
+		assert.deepEqual(['North ADA Entrance', 'South Entrance', '东门（无障碍）', 'Canada House', 'West, not accessible', '非无障碍入口'].map(value), [true, 'unknown', true, 'unknown', 'unknown', 'unknown']);
+		assert.equal(uncovered, 3);
+		assert.deepEqual((await inspect('doors.geojson', features(point, [{ name: 'South' }])))!.fields.map((f) => f.target), ['name']);
+	});
 	it('points out paths that do not connect', async () => {
 		assert.equal((await inspect('paths.geojson', features(line, [{}, {}, {}])))!.hints.length, 1);
 		const joined = [0, 1, 2].map((i): Feature => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[120 + i, 30], [121 + i, 30]] } }));
@@ -268,6 +280,22 @@ describe('files with several kinds', () => {
 		]);
 		assert.equal(uses(s)![0]![0], 'routes');
 		assert.deepEqual(s.parts.find(({ use }) => 'role' in use && use.role === 'outdoor')!.where, { kind: 'path' });
+	});
+	it('looks at the folders around a folder, and leaves parking lots out', async () => {
+		const place = (...path: string[]) => ({ folder: path.at(-1), ...(path.length > 1 && { folderPath: path.join(' / ') }) });
+		const s = (await split([
+			...at(0, square, [place('Map', 'Halls', 'North'), place('Map', 'Parking', 'P25'), place('Map', 'Lawns'), place('Map', 'Parking Garage')]),
+			...at(5, point, [place('Map', 'Entrances', 'East side')])
+		]))!;
+		assert.deepEqual(uses(s), [['buildings', { folder: ['North', 'Parking Garage'] }, 2], ['entrances', { folder: 'East side' }, 1]]);
+		assert.deepEqual(s.left.map((l) => l.en.match(/folder = \w+/)?.[0]), ['folder = P25', 'folder = Lawns']);
+	});
+	it('says that buildings drawn as points need outlines, and sums up many unused kinds', async () => {
+		const rows = Array.from({ length: 15 }, (_, i) => ({ folder: `Thing ${i}` }));
+		const s = (await split([...at(0, line, [{ folder: 'Paths' }]), ...at(5, point, [{ folder: 'Buildings' }, { folder: 'Buildings' }, ...rows])]))!;
+		assert.match(s.left[0]!.en, /^the 2 buildings with folder = Buildings are points without an outline/);
+		assert.equal(s.left.length, 12);
+		assert.match(s.left.at(-1)!.en, /^5 more features with 5 other values of folder/);
 	});
 	it('leaves files of one kind whole', async () => {
 		assert.equal(await split(features(square, [{ type: 'Residence Hall' }, { type: 'Building' }])), null);
@@ -348,6 +376,11 @@ describe('command line', () => {
 		assert.deepEqual(routable.map((b: { id: string }) => b.id), ['A', 'B']);
 		assert.match((await cli(['inspect', 'paths.geojson', '--layer', 'nope', '--lang', 'en'], campus)).stderr, /outdoor, entrances/);
 	});
+	it('prints its version', async () => {
+		const { version } = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'));
+		for (const flag of ['--version', '-v']) assert.equal((await cli([flag])).stdout.trim(), version);
+	});
+
 	it('explains usage and config errors in the chosen language, and as JSON', async () => {
 		const [typo, english, missing, json] = await Promise.all([
 			cli(['biuld']),

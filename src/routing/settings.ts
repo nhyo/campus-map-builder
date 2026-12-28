@@ -30,6 +30,8 @@ export const DEFAULT_THRESHOLDS = {
 	elevatorClusterMeters: 4,
 	entranceNodeMeters: 5,
 	entranceBuildingMeters: 3,
+	/** Doors marked by hand on aerial photos are often some metres off: one further out than that still belongs to a building, if no other is about as close. */
+	entranceNearestMeters: 15,
 	accessibleConnectionMeters: 4,
 	stairClusterMeters: 2,
 	stairRouteMeters: 10,

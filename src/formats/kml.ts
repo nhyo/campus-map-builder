@@ -1,5 +1,6 @@
 // KML placemarks as features: name, description and extended data become properties, and the
-// innermost folder (a layer in Google My Maps) the property `folder`.
+// innermost folder (a layer in Google My Maps) the property `folder`. In a folder within
+// others, `folderPath` holds all of them.
 
 import type { Feature, Geometry, Position } from 'geojson';
 import { JsonFileError } from '../json-file.ts';
@@ -110,13 +111,14 @@ function joined(parts: Simple[]): (Geometry | null)[] {
 	});
 }
 
-function propertiesOf(placemark: Element, folder: string): Record<string, string> {
+function propertiesOf(placemark: Element, folders: string[]): Record<string, string> {
 	const properties: Record<string, string> = {};
 	for (const name of ['name', 'description']) {
 		const value = childText(placemark, name);
 		if (value) properties[name] = value;
 	}
-	if (folder) properties.folder = folder;
+	if (folders.length) properties.folder = folders.at(-1)!;
+	if (folders.length > 1) properties[FOLDER_PATH] = folders.join(PATH_SEPARATOR);
 	const extended = child(placemark, 'ExtendedData');
 	const set = (name: string | undefined, value: string) => {
 		if (name) properties[name] = value.trim();
@@ -129,25 +131,29 @@ function propertiesOf(placemark: Element, folder: string): Record<string, string
 	return properties;
 }
 
+export const FOLDER_PATH = 'folderPath';
+export const PATH_SEPARATOR = ' / ';
+
 export function readKml(bytes: Uint8Array): MapData {
 	const declared = /^[^<]*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(Buffer.from(bytes.subarray(0, 200)).toString('latin1'))?.[1];
 	const utf16 = (bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
 	const root = parseXml(decodeText(bytes, utf16 ? (bytes[0] === 0xff ? 'utf-16le' : 'utf-16be') : ((declared && encodingLabel(declared)) ?? undefined)).replace(/^\ufeff/, ''));
 	const features: Feature[] = [];
 	let links = 0;
-	const walk = (element: Element, folder: string) => {
+	const walk = (element: Element, folders: string[]) => {
 		for (const c of element.children) {
 			if (c.name === 'Placemark') {
-				const properties = propertiesOf(c, folder);
+				const properties = propertiesOf(c, folders);
 				for (const geometry of joined(c.children.flatMap(geometries))) features.push({ type: 'Feature', properties: { ...properties }, geometry: geometry as Geometry });
 			} else {
 				if (c.name === 'NetworkLink') links += 1;
-				walk(c, c.name === 'Folder' ? childText(c, 'name') || folder : folder);
+				const own = c.name === 'Folder' ? childText(c, 'name') : '';
+				walk(c, own ? [...folders, own] : folders);
 			}
 		}
 	};
 	if (!child(root, 'kml') && !root.children.some((c) => ['Document', 'Folder', 'Placemark'].includes(c.name))) throw new JsonFileError('syntax', both('不是 KML 文件', 'not a KML file'));
-	walk(root, '');
+	walk(root, []);
 	if (!features.length && links) {
 		throw new JsonFileError('syntax', both('这个 KML 只有一个指向网上地图的链接，没有数据；导出时不要选“随网络链接保持更新”', 'this KML only links to a map on the web and holds no data; when exporting, do not choose to keep it up to date with a network link'));
 	}

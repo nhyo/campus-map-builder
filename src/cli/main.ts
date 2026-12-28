@@ -28,7 +28,7 @@ import { runInspect } from './inspect.ts';
 import { runNames } from './names.ts';
 import type { Lang } from '../report/issues.ts';
 import { both, closest, type Bilingual } from '../text.ts';
-import { EXIT, UsageError, type CommonOptions } from './common.ts';
+import { EXIT, versions, UsageError, type CommonOptions } from './common.ts';
 
 const USAGE: Bilingual = both(
 	`campus-map-builder <命令> [选项]
@@ -51,6 +51,7 @@ const USAGE: Bilingual = both(
   --lang zh-CN|en       报告和消息的语言（默认 zh-CN）
   --json                输出机器可读的结果
   -h, --help            显示本说明
+  -v, --version         显示版本
 
 各命令的选项：
   create    --name <名称>          网络名称和网站标题
@@ -95,6 +96,7 @@ Common options:
   --lang zh-CN|en       Language of the report and messages (default: zh-CN)
   --json                Print a machine-readable result
   -h, --help            Show this help
+  -v, --version         Show the version
 
 Options per command:
   create    --name <name>          Network name and site title
@@ -157,10 +159,15 @@ async function main(argv: string[]): Promise<number> {
 			build: { type: 'boolean', default: false },
 			'no-build': { type: 'boolean', default: false },
 			'display-only': { type: 'boolean', default: false },
-			help: { type: 'boolean', short: 'h', default: false }
+			help: { type: 'boolean', short: 'h', default: false },
+			version: { type: 'boolean', short: 'v', default: false }
 		}
 	});
 	const [command] = positionals;
+	if (values.version) {
+		process.stdout.write(`${versions().builder}\n`);
+		return EXIT.ok;
+	}
 	if (values.help || !command) {
 		process.stdout.write(USAGE[values.lang === 'en' ? 'en' : 'zh-CN']);
 		return command || values.help ? EXIT.ok : EXIT.usage;

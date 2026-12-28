@@ -39,8 +39,8 @@ npm link
 | 格式 | 说明 |
 |---|---|
 | GeoJSON | FeatureCollection，坐标为 WGS 84 `[经度, 纬度]` |
-| Shapefile | `.shp`、`.dbf`、`.prj` 要放在一起，配置里写 `.shp`。UTM、CGCS2000、Web 墨卡托等坐标自动换算；北京 54、西安 80 要先用 QGIS 转换 |
-| KML、KMZ | Google 地球、Google 我的地图等导出的文件。一个文件里有几种数据时，按文件夹（图层）区分，文件夹名写明“道路”“入口”等 |
+| Shapefile | `.shp`、`.dbf`、`.prj` 要放在一起，配置里写 `.shp`。UTM、CGCS2000、Web 墨卡托等坐标自动换算；北京 54、西安 80 要先用 QGIS 转换。打成 `.zip` 的不用解压，一个压缩包装一份数据 |
+| KML、KMZ | Google 地球、Google 我的地图等导出的文件。一个文件里有几种数据时，按文件夹（图层）区分，文件夹名写明“道路”“入口”等。停车场、草坪等面不当作建筑；只标了点位的建筑没有轮廓，要另外抓取（见下文） |
 | CSV、TSV | 有经度和纬度两列的点（如入口），或带 WKT 列的线和面。Excel 表格先另存为 CSV |
 
 其他格式先用 QGIS 或 `ogr2ogr -t_srs EPSG:4326 out.geojson 文件` 转换，细节见[配置参考](configuration.md#文件格式)。高德、腾讯、百度的坐标不用自己转换，见[配置参考](configuration.md#高德腾讯百度的坐标)。

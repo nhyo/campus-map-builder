@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type SpawnOptions } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
@@ -14,8 +14,9 @@ import { EXIT, UsageError, print, t, versions, type CommonOptions } from './comm
 /** With `quiet` the output is kept back and shown only when the command fails. */
 function run(command: string, args: string[], cwd: string, quiet = false): Promise<number> {
 	return new Promise((done, fail) => {
-		// npm is a .cmd file on Windows, which needs a shell.
-		const child = spawn(command, args, { cwd, stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit', shell: process.platform === 'win32' });
+		const options: SpawnOptions = { cwd, stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit' };
+		// npm is a .cmd file on Windows, which needs a shell. The arguments are fixed words, nothing to quote.
+		const child = process.platform === 'win32' ? spawn([command, ...args].join(' '), { ...options, shell: true }) : spawn(command, args, options);
 		const output: Buffer[] = [];
 		for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk: Buffer) => output.push(chunk));
 		child.on('error', fail);
@@ -44,6 +45,7 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 		networkName: info.network.name,
 		bounds: info.bounds,
 		dataBounds: info.displayBounds ?? info.dataBounds,
+		startAt: info.startAt,
 		generatedAt: info.generatedAt,
 		libraryVersion: loaded.config.site?.libraryVersion ?? info.libraryVersion,
 		builderVersion: builder

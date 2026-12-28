@@ -53,6 +53,7 @@ Set in `routing.thresholdsMeters`, in metres.
 | `accessibleConnectionMeters` | 4 | Matching accessible connections |
 | `entranceNodeMeters` | 5 | Joining an entrance to a hallway node |
 | `entranceBuildingMeters` | 3 | Assigning an entrance to a building outline |
+| `entranceNearestMeters` | 15 | Assigning an entrance further out to the closest building, unless another is about as close |
 | `entranceOutdoorMeters` | 40 | Joining an entrance to an outdoor way |
 | `syntheticEntranceOutdoorMeters` | 200 | Joining an assumed entrance to an outdoor way |
 | `gapCandidateMeters` | 5 | Largest gap `joinGaps` closes |

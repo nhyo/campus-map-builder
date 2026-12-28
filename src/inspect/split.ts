@@ -4,10 +4,11 @@
 
 import type { Feature } from 'geojson';
 import type { InputSpec, LayerName } from '../config/types.ts';
+import { FOLDER_PATH, PATH_SEPARATOR } from '../formats/kml.ts';
 import { both, type Bilingual } from '../text.ts';
 import { profileFields, type FileProfile } from './profile.ts';
 import { OUTDOOR, pointRole, type RoutingRole } from './routing.ts';
-import { BOUNDARY, HALLWAY, OTHER_LEVEL, isPlacesFile, plain } from './suggest.ts';
+import { BOUNDARY, HALLWAY, HALLWAY_AREA, OTHER_LEVEL, isPlacesFile, plain } from './suggest.ts';
 
 export type Where = NonNullable<InputSpec['where']>;
 
@@ -31,6 +32,9 @@ const FOLDER = 'folder';
 const LINK = /skyway|tunnel|bridge|link|indoor|连廊|连桥|地道|室内/i;
 const BUILDING = /building|outline|footprint|建筑|楼栋|楼宇/i;
 
+/** Areas that people draw on campus maps and that are no buildings. */
+const GROUNDS = /parking(?! *(garage|structure|deck|ramp|building))|(^|[^a-z])lots?([^a-z]|$)|lawn|landscap|(athletic|sports|playing) fields?|^construction$|停车(?!楼|库)|车位|绿地|草坪|草地|水体|湖|施工/i;
+
 type Family = 'area' | 'line' | 'point';
 const familyOf = (feature: Feature): Family | null => {
 	const type = feature?.geometry?.type ?? '';
@@ -43,10 +47,42 @@ function useOf(value: string, family: Family, field: string): Part['use'] | null
 		return role && { role };
 	}
 	// Like files, layers of areas are named after anything ("North campus"), and taken for buildings.
-	if (family === 'area') return HALLWAY.test(value) ? { layer: 'hallways' } : BUILDING.test(value) || (field === FOLDER && !BOUNDARY.test(value)) ? { layer: 'buildings' } : null;
+	if (family === 'area') return HALLWAY_AREA.test(value) ? { layer: 'hallways' } : BUILDING.test(value) || (field === FOLDER && !BOUNDARY.test(value) && !GROUNDS.test(value)) ? { layer: 'buildings' } : null;
 	if (OTHER_LEVEL.test(value)) return { layer: 'differentLevel' };
 	if (HALLWAY.test(value) || LINK.test(value)) return { layer: 'routes' };
 	return OUTDOOR.test(value) ? { role: 'outdoor' } : null;
+}
+
+/**
+ * The folders around each folder, innermost first, without those that hold the whole file
+ * ("Campus map") and so tell nothing. Null when folders of one name are in different places.
+ */
+function outerFolders(features: Feature[]): Map<string, string[] | null> {
+	const paths = features.map((f) => {
+		const { folder, [FOLDER_PATH]: path } = f?.properties ?? {};
+		return typeof path === 'string' ? path.split(PATH_SEPARATOR) : typeof folder === 'string' ? [folder] : [];
+	});
+	let shared = 0;
+	while (paths.length && paths.every((path) => path.length > shared + 1 && path[shared] === paths[0]![shared])) shared += 1;
+	const outer = new Map<string, string[] | null>();
+	for (const path of paths) {
+		if (!path.length) continue;
+		const around = path.slice(shared, -1).reverse();
+		const known = outer.get(path.at(-1)!);
+		outer.set(path.at(-1)!, known === undefined || (known && known.join('\n') === around.join('\n')) ? around : null);
+	}
+	return outer;
+}
+
+/** What a folder holds, by its own name or else by the folders around it: "Lot 25" in "Parking". */
+function useOfFolder(value: string, family: Family, around: string[]): Part['use'] | null {
+	const grounds = [value, ...around].findIndex((name) => GROUNDS.test(name));
+	const building = [value, ...around].findIndex((name) => BUILDING.test(name));
+	if (family === 'area' && grounds >= 0 && (building < 0 || grounds < building)) return null;
+	const own = useOf(value, family, FOLDER);
+	// Any area is taken for a building in the end, so a folder around it may know better.
+	const better = around.map((name) => useOf(name, family, family === 'area' ? '' : FOLDER)).find((use) => use !== null);
+	return family === 'area' && !HALLWAY_AREA.test(value) && !BUILDING.test(value) ? (better ?? own) : (own ?? better ?? null);
 }
 
 /** Null when the file is to be taken as a whole. */
@@ -82,15 +118,22 @@ function splitBy(profile: FileProfile, field: string): Split {
 		const value = feature?.properties?.[field];
 		if (typeof value === 'string') families.set(value, (families.get(value) ?? new Set()).add(familyOf(feature)));
 	}
+	const outer = field.toLowerCase() === FOLDER ? outerFolders(profile.features) : null;
 	const left = new Map<string, number>();
+	/** Buildings marked with a point each. */
+	const marked = new Map<string, number>();
 	for (const feature of profile.features) {
 		const value = feature?.properties?.[field];
 		const text = typeof value === 'string' ? value : '';
 		// The filter knows only the value, so one value for lines and points cannot be told apart.
 		const own = families.get(text);
 		const family = own?.size === 1 ? [...own][0]! : null;
-		const use = text.trim() && family ? useOf(text, family, field) : null;
+		const use = !text.trim() || !family ? null : outer ? useOfFolder(text, family, outer.get(text) ?? []) : useOf(text, family, field);
 		if (!use) {
+			if (family === 'point' && BUILDING.test(text)) {
+				marked.set(text, (marked.get(text) ?? 0) + 1);
+				continue;
+			}
 			left.set(text, (left.get(text) ?? 0) + 1);
 			continue;
 		}
@@ -113,13 +156,34 @@ function splitBy(profile: FileProfile, field: string): Split {
 				reason: both(shown.join('、'), shown.join(', '))
 			};
 		}),
-		left: [...left].map(([value, count]) => {
-			const what = value.trim() ? `${field} = ${value}` : null;
-			return what
-				? both(`${what} 的 ${count} 个要素认不出是什么，没有用上`, `${count} features with ${what} are of an unknown kind and not used`)
-				: both(`${count} 个要素没有填 ${field}，没有用上`, `${count} features have no ${field} and are not used`);
-		})
+		left: [
+			...[...marked].map(([value, count]) =>
+				both(
+					`${field} = ${value} 的 ${count} 个建筑只有点位，没有轮廓，画不出来；轮廓可以用 fetch 从 OpenStreetMap 抓取（见快速开始）`,
+					`the ${count} buildings with ${field} = ${value} are points without an outline and cannot be drawn; fetch gets outlines from OpenStreetMap (see the quick start)`
+				)
+			),
+			...unused(field, left)
+		]
 	};
+}
+
+/** Many small folders are named together. */
+function unused(field: string, left: Map<string, number>): Bilingual[] {
+	const all = [...left];
+	const named = all.filter(([value]) => value.trim());
+	const rest = named.length > 12 ? named.slice(10) : [];
+	const lines = all.filter((entry) => !rest.includes(entry)).map(([value, count]) => {
+		const what = value.trim() ? `${field} = ${value}` : null;
+		return what
+			? both(`${what} 的 ${count} 个要素认不出是什么，没有用上`, `${count} features with ${what} are of an unknown kind and not used`)
+			: both(`${count} 个要素没有填 ${field}，没有用上`, `${count} features have no ${field} and are not used`);
+	});
+	if (rest.length) {
+		const count = rest.reduce((sum, [, n]) => sum + n, 0);
+		lines.push(both(`另外 ${rest.length} 种 ${field} 的 ${count} 个要素也没有用上（${rest.slice(0, 3).map(([v]) => v).join('、')} 等）`, `${count} more features with ${rest.length} other values of ${field} are not used either (${rest.slice(0, 3).map(([v]) => v).join(', ')}, …)`));
+	}
+	return lines;
 }
 
 /** Said when a file mixes geometries and nothing tells the kinds apart. */

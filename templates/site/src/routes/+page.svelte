@@ -9,7 +9,7 @@
 	import { follow } from '#lib/following.svelte.js';
 	import { createMapPicker } from '#lib/map-picker.js';
 	import { parseRouteLink } from '#lib/route-link.js';
-	import { isUnnamed, placesOf, searchPlaces } from '#lib/places.js';
+	import { buildingFacts, isCode, isUnnamed, placesOf, searchPlaces } from '#lib/places.js';
 	import { FULL, HALF, settle, type SheetState } from '#lib/sheet.js';
 
 	type Locale = (typeof LOCALES)[number];
@@ -218,24 +218,28 @@
 				<section class="details" aria-labelledby="building-name">
 					<button type="button" class="link" onclick={clearSelection}>← {m.back}</button>
 					<h2 id="building-name">{nameOf(selected)}</h2>
-					<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
-					<h3>{m.floors}</h3>
-					<div class="floors">
-						<button type="button" class:active={selectedFloor === null} onclick={() => (selectedFloor = null)}>{m.allFloors}</button>
-						{#each selected.floors as floor (floor.code)}
-							<button type="button" class:active={selectedFloor === floor.code} onclick={() => (selectedFloor = floor.code)}>
-								{floorText(floor, locale)}
-							</button>
+					{#if isCode(selected.id)}
+						<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
+					{/if}
+					{#if selected.floors.some((f) => f.code !== 'unspecified')}
+						<h3>{m.floors}</h3>
+						<div class="floors">
+							<button type="button" class:active={selectedFloor === null} onclick={() => (selectedFloor = null)}>{m.allFloors}</button>
+							{#each selected.floors as floor (floor.code)}
+								<button type="button" class:active={selectedFloor === floor.code} onclick={() => (selectedFloor = floor.code)}>
+									{floorText(floor, locale)}
+								</button>
+							{/each}
+						</div>
+						{#each selected.floors.filter((f) => selectedFloor === null || f.code === selectedFloor) as floor (floor.code)}
+							<p class="floor-info">
+								<strong>{floorText(floor, locale)}</strong>
+								{#if floor.hasOutline}· {m.outline}{/if}
+								{#if floor.hallwayCount}· {m.hallways(floor.hallwayCount)}{/if}
+								{#if floor.segmentIds.length}· {m.segments(floor.segmentIds.length)}{/if}
+							</p>
 						{/each}
-					</div>
-					{#each selected.floors.filter((f) => selectedFloor === null || f.code === selectedFloor) as floor (floor.code)}
-						<p class="floor-info">
-							<strong>{floorText(floor, locale)}</strong>
-							{#if floor.hasOutline}· {m.outline}{/if}
-							{#if floor.hallwayCount}· {m.hallways(floor.hallwayCount)}{/if}
-							{#if floor.segmentIds.length}· {m.segments(floor.segmentIds.length)}{/if}
-						</p>
-					{/each}
+					{/if}
 				</section>
 			{:else}
 				<input type="search" placeholder={m.search} aria-label={m.search} bind:value={query} onfocus={() => (sheet = 'full')} />
@@ -246,7 +250,7 @@
 							<li>
 								<button type="button" onclick={() => selectBuilding(building.id)}>
 									<span>{building.name}</span>
-									<small>{building.floors.length} · {building.id}</small>
+									<small>{buildingFacts(building, m.floorCount)}</small>
 								</button>
 							</li>
 						{/each}

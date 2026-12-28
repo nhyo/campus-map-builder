@@ -335,6 +335,8 @@ export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBui
 		const branchUse = new Map<string, { count: number; samples: unknown[] }>();
 		const defaultUse = new Map<string, { count: number; value: unknown }>();
 		let generatedIds = 0;
+		// Tables of buildings often have rows without a place on the map; a layer of nothing else is a mistake.
+		const anyPlaced = sources.some(({ feature }) => feature?.geometry);
 
 		for (const source of sources) {
 			const { feature, file, index } = source;
@@ -345,7 +347,8 @@ export async function buildDisplayData(loaded: LoadedConfig): Promise<DisplayBui
 				grouped.add(code, 'error', layer, file, ref, sample, params);
 			};
 			if (!feature?.geometry) {
-				skip('geometry-missing');
+				stats[layer].skipped += 1;
+				grouped.add('geometry-missing', anyPlaced ? 'warning' : 'error', layer, file, ref);
 				continue;
 			}
 			if (!GEOMETRY_TYPES[layer].includes(feature.geometry.type)) {

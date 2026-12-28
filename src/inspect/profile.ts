@@ -1,6 +1,7 @@
 // What a map file contains: geometry types, extent and, per property, its types,
 // how often it is filled and example values.
 
+import { basename } from 'node:path';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { Bounds } from '../config/types.ts';
 import { WGS84_NAMES } from '../display/build.ts';
@@ -22,6 +23,8 @@ export interface FieldProfile {
 
 export interface FileProfile {
 	file: string;
+	/** The file in the archive that `file` is. */
+	unpackedFrom?: string;
 	features: Feature[];
 	geometryTypes: Record<string, number>;
 	bounds: Bounds | null;
@@ -36,6 +39,12 @@ export interface FileProfile {
 	/** What to check although build would accept the file. */
 	hints: Bilingual[];
 }
+
+/** The name that may say what is in the file: "download.zip" says nothing, the file in it does. */
+export const nameOf = (profile: FileProfile): string => basename(profile.unpackedFrom ?? profile.file);
+
+/** Buildings further apart than this, km, are hardly one campus. */
+const WIDE = 25;
 
 const typeName = (value: unknown): string => (Array.isArray(value) ? 'array' : typeof value);
 
@@ -59,9 +68,10 @@ export function profileFields(features: Feature[]): FieldProfile[] {
 
 /** Reads and profiles one file; throws a JsonFileError when it cannot be read. */
 export async function profileFile(file: string): Promise<FileProfile> {
-	const data = (await readMapFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } }; convertedFrom?: string }) | null;
+	const data = (await readMapFile(file)) as (Partial<FeatureCollection> & { crs?: { properties?: { name?: string } }; convertedFrom?: string; unpackedFrom?: string }) | null;
 	const profile: FileProfile = { file, features: [], geometryTypes: {}, bounds: null, crs: data?.crs?.properties?.name ?? null, fields: [], problems: [], hints: [] };
 	if (data?.convertedFrom) profile.convertedFrom = data.convertedFrom;
+	if (data?.unpackedFrom) profile.unpackedFrom = data.unpackedFrom;
 	const osm = data as { nodes?: Record<string, [number, number]>; ways?: unknown[]; entrances?: unknown[] } | null;
 	if (osm && !data?.type && osm.nodes && typeof osm.nodes === 'object' && Array.isArray(osm.ways)) {
 		profile.snapshot = { ways: osm.ways.length, entrances: osm.entrances?.length ?? 0 };
@@ -100,6 +110,11 @@ export async function profileFile(file: string): Promise<FileProfile> {
 		profile.problems.push(both('坐标顺序像是 [纬度, 经度]：修正数据，或设 normalize.fixAxisOrder: true', 'the coordinates look like [lat, lng]: fix the data, or set normalize.fixAxisOrder: true'));
 	}
 	const b = profile.bounds;
+	if (!profile.problems.length && b) {
+		const [width, height] = [(b.east - b.west) * 111.2 * Math.cos((((b.north + b.south) / 2) * Math.PI) / 180), (b.north - b.south) * 111.2];
+		const km = Math.round(Math.hypot(width, height));
+		if (km > WIDE) profile.hints.push(both(`要素分布在约 ${km} 公里的范围里，像是有几个校区，地图会打开在建筑最密的地方：只要一个校区时，用 where 筛选`, `the features are spread over about ${km} km, probably several campuses, and the map opens where buildings are densest: to keep one campus, use where`));
+	}
 	const fromOsm = String((data as { source?: { source?: unknown } }).source?.source ?? '').startsWith('OpenStreetMap') || profile.fields.some((f) => f.name === 'osmId');
 	if (!profile.problems.length && b && !fromOsm && !profile.convertedFrom && insideGcjArea([b.west, b.south]) && insideGcjArea([b.east, b.north])) {
 		profile.hints.push(

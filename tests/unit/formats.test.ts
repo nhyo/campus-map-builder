@@ -81,26 +81,61 @@ ${placemark('<![CDATA[Hall <1>]]>', `<MultiGeometry><Polygon><outerBoundaryIs>${
 </Folder><Folder><name>Paths</name>${placemark('Main', '<LineString><coordinates>9.999,44.9995 10.0005,44.9995 10.0105,44.9995</coordinates></LineString>')}</Folder></Document></kml>`;
 
 function kmz(name: string, text: string): Buffer {
-	const raw = Buffer.from(text);
-	const packed = deflateRawSync(raw);
-	const head = Buffer.alloc(30);
-	head.writeUInt32LE(0x04034b50, 0);
-	head.writeUInt16LE(8, 8);
-	head.writeUInt16LE(name.length, 26);
-	const central = Buffer.alloc(46);
-	central.writeUInt32LE(0x02014b50, 0);
-	central.writeUInt16LE(8, 10);
-	central.writeUInt32LE(crc32(raw), 16);
-	central.writeUInt32LE(packed.length, 20);
-	central.writeUInt32LE(raw.length, 24);
-	central.writeUInt16LE(name.length, 28);
+	return zip({ [name]: text });
+}
+
+function zip(files: Record<string, string | Uint8Array>, flags = 0): Buffer {
+	const [bodies, directory]: Buffer[][] = [[], []];
+	let at = 0;
+	for (const [name, content] of Object.entries(files)) {
+		const raw = Buffer.from(content);
+		const packed = deflateRawSync(raw);
+		const head = Buffer.alloc(30);
+		head.writeUInt32LE(0x04034b50, 0);
+		head.writeUInt16LE(8, 8);
+		head.writeUInt16LE(name.length, 26);
+		const central = Buffer.alloc(46);
+		central.writeUInt32LE(0x02014b50, 0);
+		central.writeUInt16LE(flags, 8);
+		central.writeUInt16LE(8, 10);
+		central.writeUInt32LE(crc32(raw), 16);
+		central.writeUInt32LE(packed.length, 20);
+		central.writeUInt32LE(raw.length, 24);
+		central.writeUInt16LE(name.length, 28);
+		central.writeUInt32LE(at, 42);
+		bodies!.push(head, Buffer.from(name), packed);
+		directory!.push(central, Buffer.from(name));
+		at += 30 + name.length + packed.length;
+	}
+	const listed = Buffer.concat(directory!);
 	const end = Buffer.alloc(22);
 	end.writeUInt32LE(0x06054b50, 0);
-	end.writeUInt16LE(1, 10);
-	end.writeUInt32LE(46 + name.length, 12);
-	end.writeUInt32LE(30 + name.length + packed.length, 16);
-	return Buffer.concat([head, Buffer.from(name), packed, central, Buffer.from(name), end]);
+	end.writeUInt16LE(Object.keys(files).length, 10);
+	end.writeUInt32LE(listed.length, 12);
+	end.writeUInt32LE(at, 16);
+	return Buffer.concat([...bodies!, listed, end]);
 }
+
+const shapefile = async (prefix = '') => Object.fromEntries(await Promise.all(['shp', 'dbf', 'prj'].map(async (type) => [`${prefix}campus.${type}`, await readFile(join(FIXTURES, `campus.${type}`))] as const)));
+
+describe('zip', () => {
+	it('reads the one map file in it, whatever the folder and what a Mac adds', async () => {
+		const plain = (await readMapFile(join(FIXTURES, 'campus.shp'))) as MapData;
+		const data = await read('download.zip', zip({ ...(await shapefile('data/')), '__MACOSX/data/._campus.shp': 'x', 'data/readme.txt': 'hello' }));
+		assert.deepEqual(data.features, plain.features);
+		assert.equal(data.convertedFrom, plain.convertedFrom);
+		assert.match(data.unpackedFrom!, /campus\.shp$/);
+		assert.equal((await read('kml.zip', zip({ 'map.kml': KML }))).features.length, 4);
+	});
+	it('says why an archive is of no use', async () => {
+		await fails(read('two.zip', zip({ 'a.kml': KML, 'b.kml': KML })), /2 map files \(a\.kml, b\.kml\); unpack it first/);
+		await fails(read('none.zip', zip({ 'readme.txt': 'hello' })), /no map file/);
+		await fails(read('locked.zip', zip({ 'a.kml': KML }, 1)), /password/);
+		await fails(read('page.zip', '<html>Sign in</html>'), /not a zip/);
+		const { 'campus.dbf': _, ...rest } = await shapefile();
+		await fails(read('part.zip', zip(rest)), /campus\.dbf is missing/);
+	});
+});
 
 describe('KML', () => {
 	it('reads placemarks with their folder and extended data', async () => {
@@ -115,6 +150,13 @@ describe('KML', () => {
 		assert.deepEqual((await read('map.kmz', kmz('doc.kml', KML))).features, (await read('map.kml', KML)).features);
 		const gb = Buffer.concat([Buffer.from('<?xml version="1.0" encoding="GB2312"?><k:kml xmlns:k="x"><k:Placemark><k:name>'), Buffer.from([0xc2, 0xa5]), Buffer.from('</k:name></k:Placemark></k:kml>')]);
 		assert.equal((await read('gb.kml', gb)).features[0]!.properties!.name, '楼');
+	});
+
+	it('keeps the whole chain of folders when there is more than one', async () => {
+		const nested = (KML.replace('<Folder><name>North campus</name>', '<Folder><name>Areas</name><Folder><name>North campus</name>')).replace('</Folder><Folder><name>Paths', '</Folder></Folder><Folder><name>Paths');
+		const { features } = await read('nested.kml', nested);
+		assert.deepEqual([features[0]!.properties!.folder, features[0]!.properties!.folderPath], ['North campus', 'Areas / North campus']);
+		assert.equal(features.at(-1)!.properties!.folderPath, undefined);
 	});
 
 	it('explains files without data', async () => {
@@ -173,6 +215,24 @@ describe('create from other formats', () => {
 		const { inputs, routing } = await config('kml');
 		assert.deepEqual(inputs.buildings, [{ file: 'campus.kml', where: { folder: 'North campus' } }]);
 		assert.deepEqual(routing.outdoor, { source: 'geojson', file: 'campus.kml', where: { folder: 'Paths' } });
+	});
+
+	it('takes an archive as it is, and not twice when it is also unpacked', async () => {
+		const files = await shapefile();
+		await mkdir(join(dir, 'zip'));
+		await writeFile(join(dir, 'zip/download.zip'), zip(files));
+		const first = await create('zip');
+		assert.equal(first.code, 0, first.stdout);
+		assert.deepEqual((await config('zip')).inputs.buildings, [{ file: 'download.zip' }]);
+		// The one in the config stays in use.
+		for (const [name, content] of Object.entries(files)) await writeFile(join(dir, 'zip', name), content);
+		const second = await create('zip');
+		assert.equal(second.code, 0, second.stdout);
+		assert.match(second.stdout, /- campus\.shp: not used \(the same data as download\.zip\)/);
+		await rm(join(dir, 'zip/campus-map.config.json'));
+		const fresh = await create('zip');
+		assert.match(fresh.stdout, /- download\.zip: not used \(the same data as campus\.shp\)/);
+		assert.deepEqual((await config('zip')).inputs.buildings, [{ file: 'campus.shp' }]);
 	});
 
 	it('puts a Shapefile on the map and skips what it cannot use', async () => {

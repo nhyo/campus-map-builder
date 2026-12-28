@@ -64,6 +64,8 @@ export interface SiteInput {
 	/** Bounds of the data set (from build.json): used for "auto". */
 	bounds: Bounds | null;
 	dataBounds: Bounds | null;
+	/** Where to open instead of the middle of the bounds. */
+	startAt?: [number, number] | null;
 	generatedAt: string;
 	libraryVersion: string;
 	builderVersion: string;
@@ -99,7 +101,7 @@ export function siteConfig(input: SiteInput): SiteConfig {
 	const bounds = s.bounds === null ? null : s.bounds && s.bounds !== 'auto' ? s.bounds : input.bounds;
 	const middle = input.dataBounds ?? bounds;
 	const center: [number, number] =
-		Array.isArray(s.center) ? (s.center as [number, number]) : middle ? [(middle.south + middle.north) / 2, (middle.west + middle.east) / 2] : [0, 0];
+		Array.isArray(s.center) ? (s.center as [number, number]) : input.startAt ? input.startAt : middle ? [(middle.south + middle.north) / 2, (middle.west + middle.east) / 2] : [0, 0];
 	const indoorLines = input.features.routes + input.features.differentLevel > 0;
 	// The legend and the mode badge explain the indoor layers: off by default when there are none.
 	const indoor = indoorLines || input.features.hallways > 0;

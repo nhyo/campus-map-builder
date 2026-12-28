@@ -250,6 +250,20 @@ describe('entrances and outdoor paths', () => {
 		assert.equal(files.manifest.files.outdoorNetwork, undefined);
 	});
 
+	it('gives a door some metres off to the building that is clearly the closest, and says when there is none', async () => {
+		const pair = [square({ B: 'A' }, [0, 0], 10), square({ B: 'C' }, [30, 0], 10)];
+		const doors = [point({ OBJECTID: 1 }, SOUTH(18, 5)), point({ OBJECTID: 2 }, SOUTH(20, 5)), point({ OBJECTID: 3 }, SOUTH(5, -16))];
+		const { files, result } = await build({ lines, outdoor, sources: { footprints: pair, entrances: doors } });
+		// 8 m from A and 12 m from C; 10 m from both; 16 m from A.
+		assert.deepEqual(files.accessPoints.features.map((f: any) => f.properties.buildingId), [null, null, null]);
+		const nearer = await build({ lines, outdoor, sources: { footprints: pair, entrances: [point({ OBJECTID: 1 }, SOUTH(16, 5)), ...doors.slice(1)] } });
+		assert.deepEqual(nearer.files.accessPoints.features.map((f: any) => f.properties.buildingId), ['A', null, null]);
+		assert.ok(nearer.nodes.some((node) => node.id === 'entrance:official:1' && node.buildingId === 'A'));
+		const issue = nearer.result.issues.items.find((i) => i.code === 'entrance-without-building')!;
+		assert.deepEqual([issue.severity, issue.params!.count, issue.params!.total, issue.params!.meters], ['warning', 2, 3, 15]);
+		assert.equal(result.issues.items.find((i) => i.code === 'entrance-without-building')!.params!.count, 3);
+	});
+
 	it('joins an entrance to its nearest floor only when entranceAllFloors is off', async () => {
 		const { modes } = await build({
 			lines,

@@ -755,6 +755,10 @@
 							"type": "number",
 							"minimum": 0
 						},
+						"entranceNearestMeters": {
+							"type": "number",
+							"minimum": 0
+						},
 						"entranceBuildingMeters": {
 							"type": "number",
 							"minimum": 0

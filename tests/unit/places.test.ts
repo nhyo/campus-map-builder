@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 // @ts-expect-error The site template is plain JavaScript, outside this project's type check.
-import { placesOf, searchPlaces } from '../../templates/site/src/lib/places.js';
+import { buildingFacts, placesOf, searchPlaces } from '../../templates/site/src/lib/places.js';
 
 const texts = { unnamed: '未命名建筑', near: (name: string) => `靠近${name}` };
 const at = (id: string, name: string, x = 0) => ({ id, name, labelPoint: [120 + x / 1000, 30] });
@@ -44,4 +44,9 @@ it('does not mind full-width digits, capitals and spaces', () => {
 	const places = [at('a', '勺园 6号楼'), at('b', 'Building B2')];
 	assert.deepEqual(names(searchPlaces(places, '勺园６')), ['勺园 6号楼']);
 	assert.deepEqual(names(searchPlaces(places, 'buildingb2')), ['Building B2']);
+});
+
+it('says only what is known about a building in the list', () => {
+	const facts = (id: string, ...codes: string[]) => buildingFacts({ id, floors: codes.map((code) => ({ code })) }, (n: number) => `${n} floors`);
+	assert.deepEqual([facts('12', '1', '2'), facts('12', 'unspecified'), facts('way/1', '1', '2'), facts('way/1', 'unspecified')], ['2 floors · 12', '12', '2 floors', '']);
 });

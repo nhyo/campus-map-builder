@@ -56,6 +56,9 @@ export interface ReviewItem {
 }
 
 /** Shared state of one routing build. */
+/** Metres by which one building must be closer to a door than the next, to be the door's own. */
+const CLEARLY = 5;
+
 export class Network {
 	readonly nodes = new Map<string, Rec>();
 	readonly edges: Rec[] = [];
@@ -148,6 +151,16 @@ export class Network {
 	recordId(prefix: string, record: SourceRecord, withLayer = false): string {
 		const several = withLayer || new Set(this.sources[record.kind].map((r) => r.layer)).size > 1;
 		return several ? `${prefix}:${record.layer}:${record.objectId}` : `${prefix}:${record.objectId}`;
+	}
+
+	/** The buildings a door from the data can belong to: those at the door, or else the one that is clearly the closest. */
+	buildingsAtDoor(point: Coord): { buildingId: string; name?: string }[] {
+		const at = this.footprintsNear(point, this.t.entranceBuildingMeters);
+		if (at.length || this.t.entranceNearestMeters <= this.t.entranceBuildingMeters) return at;
+		const [closest, ...rest] = this.footprintsNear(point, this.t.entranceNearestMeters + CLEARLY);
+		if (!closest || closest.distanceMeters > this.t.entranceNearestMeters) return [];
+		const other = rest.find((f) => f.buildingId !== closest.buildingId);
+		return other && other.distanceMeters < closest.distanceMeters + CLEARLY ? [] : [closest];
 	}
 
 	footprintsNear(point: Coord, max: number): { buildingId: string; name?: string; distanceMeters: number; record: SourceRecord }[] {
@@ -1224,7 +1237,7 @@ export function addAccessPoints(net: Network): void {
 	for (const record of net.sources.entrances) {
 		const p = pointOf(record.geometry);
 		if (!p) continue;
-		const footprints = net.footprintsNear(p, t.entranceBuildingMeters);
+		const footprints = net.buildingsAtDoor(p);
 		const interior = record.fields.interiorConnection === true;
 		const nearest = nearestRouteNode(net, p, t.entranceNodeMeters);
 		net.accessPoints.push({

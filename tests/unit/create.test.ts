@@ -113,6 +113,20 @@ describe('create', () => {
 		assert.equal(existsSync(join(dir, 'open/out')), false);
 	});
 
+	it('leaves out buildings without a place on the map, and opens where most of them are', async () => {
+		const far = square(12, { BLDG: 'FAR', NAME: 'Field station' });
+		await folder('wide', { 'b.geojson': fc([far, square(10, { BLDG: 'A', NAME: 'Alpha' }), square(10.002, { BLDG: '', NAME: 'Beta' }), square(10.004, { BLDG: 'C', NAME: 'Gamma' }), { ...far, properties: { BLDG: '', NAME: 'Alpha' }, geometry: null }]) });
+		const { code, stdout } = await create('wide');
+		assert.equal(code, 0, stdout);
+		assert.match(stdout, /spread over about 157 km/);
+		const { features } = await json('wide', 'out/data/display/buildings.geojson');
+		assert.deepEqual(features.map((f: any) => f.properties.buildingId), ['FAR', 'A', 'Beta', 'C']);
+		assert.deepEqual((await json('wide', 'out/report.json')).issues.filter((i: any) => i.code === 'geometry-missing').map((i: any) => i.severity), ['warning']);
+		const { startAt } = await json('wide', 'out/build.json');
+		assert.ok(startAt[1] >= 10 && startAt[1] < 10.01, String(startAt));
+		assert.equal((await json('campus', 'out/build.json')).startAt, null);
+	});
+
 	it('explains wrong use', async () => {
 		await folder('nothing', { 'a.txt': '' });
 		assert.deepEqual([(await create()).code, (await create('missing')).code, (await create('nothing')).code], [2, 2, 2]);

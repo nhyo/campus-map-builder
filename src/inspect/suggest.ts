@@ -2,14 +2,13 @@
 // draft for a person to check: each suggestion says what it is based on, and a target
 // without evidence in the data stays open.
 
-import { basename } from 'node:path';
 import type { Feature } from 'geojson';
 import { LINE_LAYERS, type InputSpec, type LayerName, type TargetField } from '../config/types.ts';
 import { BoundsBuilder, positionsOf } from '../geo/basic.ts';
 import { checkExpression, evaluate, isEmpty, type ExpressionInput } from '../mapping/expression.ts';
 import { both, type Bilingual } from '../text.ts';
 import { ROW } from '../formats/read.ts';
-import { profileFields, type FieldProfile, type FileProfile } from './profile.ts';
+import { nameOf, profileFields, type FieldProfile, type FileProfile } from './profile.ts';
 
 export type LayerGuess = { layer: LayerName; reason: Bilingual } | { layer: null; reason: Bilingual };
 
@@ -35,16 +34,18 @@ export interface LayerSuggestion {
 export const plain = (name: string): string => name.toLowerCase().replace(/[\s_:.-]/g, '');
 
 export const HALLWAY = /hall|corridor|circulation|走廊|通道/i;
+/** For areas: "Residence Halls" are buildings. */
+export const HALLWAY_AREA = /hall(?!s)(?<!(residence|dining|lecture|student)[ _-]?hall)|corridor|circulation|走廊|通道/i;
 export const OTHER_LEVEL = /different.?level|level.?change|stair|ramp|换层|跨层|楼梯|坡道/i;
 
 // Shapefiles cut field names after ten letters: "BuildingNa", "building_i".
-export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'buildingco', 'buildingnu', 'buildingi', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
+export const BUILDING_ID = ['buildingid', 'bldgid', 'buildingcode', 'bldgcode', 'buildingnumber', 'bldgnumber', 'buildingnum', 'bldgnum', 'buildingno', 'bldgno', 'buildingco', 'buildingnu', 'buildingi', 'buildid', 'buildcode', 'buildnum', 'buildno', 'building', 'bldg', 'facilityid', 'facilitycode', '楼号', '楼栋号', '楼栋编号', '楼宇编号', '建筑编号', '建筑id'];
 export const ROW_ID = ['featureid', 'segmentid', 'routeid', 'edgeid', 'lineid', 'osmid', 'globalid', 'objectid', 'id', 'fid', 'code', '编号'];
 export const FLOOR = ['floor', 'floorid', 'floorcode', 'floornumber', 'floornumbe', 'floornum', 'floorno', 'flr', 'level', 'levelid', 'levelcode', 'lvl', 'story', 'storey', '楼层', '楼层号', '楼层编号', '层', '层号'];
-const BUILDING_NAME = ['buildingname', 'buildingna', 'bldgname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
+const BUILDING_NAME = ['buildingname', 'buildingna', 'bldgname', 'buildname', 'buildingnamelabel', 'bldgnamelabel', 'buildinglongname', 'bldglongname', '建筑名称', '楼栋名称', '楼宇名称', '楼名', 'name', '名称', 'namezh', 'nameen', 'title', 'label'];
 
 /** The named places `fetch` saves as clues for `names`: shops, areas and offices, not buildings. */
-export const isPlacesFile = (profile: FileProfile): boolean => /^places\b/i.test(basename(profile.file)) && profile.fields.some((f) => f.name === 'osmId');
+export const isPlacesFile = (profile: FileProfile): boolean => /^places\b/i.test(nameOf(profile)) && profile.fields.some((f) => f.name === 'osmId');
 
 export const BOUNDARY = /boundar(y|ies)|campus[ _-]?(area|extent|limits?|outline|perimeter)|校界|边界|(校园|校区)(范围|轮廓)/i;
 /** "Building boundaries" are outlines of buildings. */
@@ -86,7 +87,7 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 	const areas = count('Polygon', 'MultiPolygon');
 	const lines = count('LineString', 'MultiLineString');
 	const points = count('Point', 'MultiPoint');
-	const name = basename(profile.file);
+	const name = nameOf(profile);
 	if (!total) return { layer: null, reason: both('没有要素', 'no features') };
 	if (isPlacesFile(profile)) return { layer: null, reason: both('fetch 抓取的地点名称，只供 names 整理楼名时用', 'named places from fetch, used only by names') };
 	if (points > areas && points > lines) {
@@ -100,7 +101,7 @@ export function guessLayer(profile: FileProfile): LayerGuess {
 	}
 	if (areas >= lines) {
 		if (BOUNDARY.test(name) && !OF_BUILDINGS.test(name)) return { layer: null, reason: CAMPUS_OUTLINE };
-		return HALLWAY.test(name)
+		return HALLWAY_AREA.test(name)
 			? { layer: 'hallways', reason: both('面数据，文件名像走廊', 'areas, and the file name suggests hallways') }
 			: { layer: 'buildings', reason: both('面数据', 'areas') };
 	}
@@ -179,7 +180,10 @@ export function findComposite(features: Feature[], fields: FieldProfile[]): Comp
 }
 
 export function suggestFields(layer: LayerName, profiles: FileProfile[]): LayerSuggestion {
-	const features = profiles.flatMap((p) => p.features);
+	const all = profiles.flatMap((p) => p.features);
+	// Rows without a place on the map ("Library: see Smith Hall") say nothing about the codes of the others.
+	const placed = all.filter((f) => f?.geometry);
+	const features = placed.length ? placed : all;
 	const total = features.length;
 	const fields = profileFields(features);
 	const result: LayerSuggestion = { layer, files: profiles.map((p) => p.file), features: total, fields: [], open: [] };
@@ -209,7 +213,20 @@ export function suggestFields(layer: LayerName, profiles: FileProfile[]): LayerS
 	}
 
 	// Building
-	if (buildingField) add('buildingId', buildingField.name, named(buildingField), buildingField.filled);
+	const uncoded = buildingField && layer === 'buildings' ? features.filter((f) => isEmpty(f.properties?.[buildingField.name])) : [];
+	// A few buildings without a code must not stop the rest. Names do not look like codes; row numbers may.
+	const standIn = [...byName(fields, BUILDING_NAME), ...(profiles.length === 1 ? fields.filter((f) => f.name === ROW) : [])].find((field) => {
+		const values = uncoded.map((f) => f.properties?.[field.name]);
+		if (!values.length || values.some(isEmpty) || new Set(values.map(String)).size < values.length) return false;
+		return !features.some((f) => values.includes(String(f.properties?.[buildingField!.name])));
+	});
+	if (buildingField && standIn) {
+		add(
+			'buildingId',
+			{ firstOf: [buildingField.name, standIn.name] },
+			both(`字段名 ${buildingField.name}；其中 ${uncoded.length} 个没有填，用 ${standIn.name} 代替`, `the field name ${buildingField.name}; ${standIn.name} stands in for the ${uncoded.length} without a value`)
+		);
+	} else if (buildingField) add('buildingId', buildingField.name, named(buildingField), buildingField.filled);
 	else if (composite) add('buildingId', fromCode('$1'), codeReason!, composite.matched);
 	else {
 		// A row id names one building only when the file has one outline per building.

@@ -98,11 +98,11 @@ Relative paths start at the folder of the config file.
 
 ### File formats
 
-`file` can be GeoJSON, a Shapefile (`.shp`), KML, KMZ, CSV or TSV, also in `routing.sources` and `routing.outdoor` (`"source": "geojson"`). Once read, they are all handled like GeoJSON.
+`file` can be GeoJSON, a Shapefile (`.shp`), KML, KMZ, CSV, TSV, or a `.zip` holding just one of these, also in `routing.sources` and `routing.outdoor` (`"source": "geojson"`). Once read, they are all handled like GeoJSON.
 
 - Formats other than GeoJSON get a `row` field, the row number in the file from 1. It can serve as `buildingId` when there is no id at all, but changes when features are added or removed.
 - **Shapefile**: the coordinate system comes from the `.prj`; results are within about 2 m of WGS 84. Systems that cannot be converted that well, such as NAD27, are refused rather than drawn in the wrong place. Without a `.prj` the coordinates must be degrees already. The text encoding comes from the `.cpg` or `.dbf`; if neither says, UTF-8 and GBK are recognised. Field names hold 10 bytes; longer ones were cut by the program that wrote the file.
-- **KML, KMZ**: a placemark's name, description and extended data become `name`, `description` and fields of their own, and its innermost folder becomes `folder`. A KML that only holds a network link cannot be used.
+- **KML, KMZ**: a placemark's name, description and extended data become `name`, `description` and fields of their own, and its innermost folder becomes `folder`; with folders inside folders, `folderPath` is the whole chain (such as `Parking / Staff / P25`). A KML that only holds a network link cannot be used.
 - **CSV, TSV**: coordinate columns are `lng`, `lon`, `longitude` or `x` with `lat`, `latitude` or `y`, or a WKT column named `WKT`, `geom` or `geometry`. Every value is text, so number `007` does not become `7`; write text in `where` too.
 
 ### Coordinates from Amap, Tencent and Baidu
@@ -425,7 +425,7 @@ Running `names --write` again keeps `confirmed` and `checked` rows and works out
 | `theme` | blue-grey and amber | Colours: `primary`, `onPrimary`, `accent`, `buildingOutline`, `hallwayFill`, `hallwayOutline`, `routeModes` |
 | `tiles` | OpenStreetMap | `url`, `attribution`, `maxNativeZoom` |
 | `bounds` | `"auto"` | Area the map can move in; `null` for no limit |
-| `center` | `"auto"` | `[latitude, longitude]` |
+| `center` | `"auto"` | `[latitude, longitude]`; `"auto"` is the middle of the data, or where the buildings are densest when it spans several campuses |
 | `initialZoom`, `minZoom`, `maxZoom` | 16, 14, 22 | Zoom levels |
 | `controls` | `true` | `legend`, `zoom`, `modeToggle`, `modeBadge`. Without indoor layers, `legend` and `modeBadge` default to `false` |
 | `startInNetworkMode` | `true` | Show the network layer on opening |

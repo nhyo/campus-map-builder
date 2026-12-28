@@ -11,7 +11,17 @@
 export const isUnnamed = (/** @type {{ id: string, name: string }} */ building) => !building.name || building.name === building.id || building.name === `Building ${building.id}`;
 
 /** OpenStreetMap ids say nothing to a visitor; a school's own building numbers do. */
-const isCode = (/** @type {string} */ id) => !/^(node|way|relation)\/\d+$/.test(id);
+export const isCode = (/** @type {string} */ id) => !/^(node|way|relation)\/\d+$/.test(id);
+
+/**
+ * What the list says next to a building's name: its floors and number, as far as they are known.
+ * @param {{ id: string, floors: { code: string }[] }} building
+ * @param {(count: number) => string} floorCount
+ */
+export function buildingFacts(building, floorCount) {
+	const floors = building.floors.filter((floor) => floor.code !== 'unspecified').length;
+	return [floors ? floorCount(floors) : '', isCode(building.id) ? building.id : ''].filter(Boolean).join(' · ');
+}
 
 /** @param {Building} building @param {Building[]} named */
 function nearest(building, named) {

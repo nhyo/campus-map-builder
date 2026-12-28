@@ -415,6 +415,9 @@
 		"projection": {
 			"referenceLatitude": 44.977
 		},
+		"thresholdsMeters": {
+			"entranceNearestMeters": 0
+		},
 		"outdoor": {
 			"source": "osm-snapshot",
 			"file": "${UMN_SOURCES}/osm/ways.json"

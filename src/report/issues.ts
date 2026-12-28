@@ -260,6 +260,16 @@ export const WORDING = {
 			en: (p) => `Check the field mapping and where filters of routing.sources.${p.kind}.`
 		}
 	},
+	'entrance-without-building': {
+		message: {
+			'zh-CN': (p) => `${p.count} 个入口（共 ${p.total} 个）认不出属于哪栋建筑，路线不会用到：${list(p.samples)}`,
+			en: (p) => `${p.count} of ${p.total} entrances belong to no building that can be told, and routes do not use them: ${list(p.samples)}`
+		},
+		fix: {
+			'zh-CN': (p) => `入口离建筑轮廓超过 ${p.meters} 米，或离两栋建筑差不多近。把点移到门口，或补上缺少的建筑。`,
+			en: (p) => `They are more than ${p.meters} m from any outline, or about as close to two buildings. Move the points to the doors, or add the missing buildings.`
+		}
+	},
 	'building-not-routable': {
 		message: {
 			'zh-CN': (p) => `${p.all ? '没有一栋建筑能规划路线：' : ''}${p.count} 栋建筑不能作为路线的起点或终点：${list(p.samples)}`,

@@ -4,7 +4,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { loadConfig } from '../config/load.ts';
 import { LAYERS, LAYER_FILES } from '../config/types.ts';
 import { DEFAULT_BOUNDS_MARGIN_METERS, buildDisplayData } from '../display/build.ts';
-import { BoundsBuilder, expandBounds } from '../geo/basic.ts';
+import { BoundsBuilder, busiestPoint, expandBounds, haversine, positionsOf } from '../geo/basic.ts';
 import { writeDisplayData } from '../display/write.ts';
 import type { Bounds } from '../config/types.ts';
 import type { ReportSection } from '../report/write.ts';
@@ -53,6 +53,8 @@ export interface BuildInfo {
 	dataBounds: Bounds | null;
 	/** Extent of the display data only (the site starts centred on it). */
 	displayBounds: Bounds | null;
+	/** [latitude, longitude] the site opens on when the middle of a wide extent may be empty land; else null. */
+	startAt: [number, number] | null;
 	display: Record<string, { file: string; features: number }>;
 	routing: boolean;
 	/** Whether routes between the buildings can be planned; null when that was not checked. */
@@ -62,6 +64,18 @@ export interface BuildInfo {
 export const BUILD_INFO_FILE = 'build.json';
 
 const PUBLISHED_FILES = ['data', BUILD_INFO_FILE, 'report.json', 'report.md'];
+
+/** Data further across than this is several campuses, and its middle can be nowhere. */
+const ONE_CAMPUS_METERS = 5000;
+
+function startPoint(bounds: Bounds | null, collections: Awaited<ReturnType<typeof buildDisplayData>>['collections']): [number, number] | null {
+	if (!bounds || haversine([bounds.west, bounds.south], [bounds.east, bounds.north]) <= ONE_CAMPUS_METERS) return null;
+	const layer = LAYERS.find((name) => collections[name].features.length);
+	const points = layer ? collections[layer].features.flatMap((feature) => positionsOf(feature.geometry as never).next().value ?? []) : [];
+	const pairs = Array.from({ length: Math.floor(points.length / 2) }, (_, i) => [points[2 * i]!, points[2 * i + 1]!]);
+	const found = busiestPoint(pairs, 500);
+	return found && [found[1]!, found[0]!];
+}
 
 const fmtBounds = (b: Bounds | null) => (b ? `${b.south}, ${b.west} – ${b.north}, ${b.east}` : '—');
 
@@ -183,6 +197,7 @@ export async function runBuild(options: CommonOptions, extra: { displayOnly?: bo
 			bounds: result.bounds,
 			dataBounds: result.dataBounds,
 			displayBounds,
+			startAt: startPoint(displayBounds, result.collections),
 			display: Object.fromEntries(
 				LAYERS.map((layer) => [layer, { file: `data/display/${LAYER_FILES[layer]}`, features: result.collections[layer].features.length }])
 			),

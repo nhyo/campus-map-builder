@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CONFIG_FILE_NAME } from '../config/load.ts';
-import { MAP_FORMATS } from '../formats/read.ts';
+import { MAP_FORMATS, mapFileInZip } from '../formats/read.ts';
 import { profileFile } from '../inspect/profile.ts';
 import { JsonFileError, readFailure, readJsonFile } from '../json-file.ts';
 import { both, type Bilingual } from '../text.ts';
@@ -13,11 +13,11 @@ import { runInspect } from './inspect.ts';
 import { runNames } from './names.ts';
 import { runSite } from './site.ts';
 
-const OTHER_FORMATS = new Set(['.gpkg', '.gpx', '.gdb', '.dxf', '.dwg', '.osm', '.pbf', '.zip', '.rar', '.7z', '.xls', '.xlsx']);
+const OTHER_FORMATS = new Set(['.gpkg', '.gpx', '.gdb', '.dxf', '.dwg', '.osm', '.pbf', '.rar', '.7z', '.xls', '.xlsx']);
 
 function unreadReason(file: string): Bilingual {
 	const type = extname(file).toLowerCase();
-	if (['.zip', '.rar', '.7z'].includes(type)) return both('是压缩包，先解压', 'an archive; unpack it first');
+	if (['.rar', '.7z'].includes(type)) return both('是压缩包，先解压', 'an archive; unpack it first');
 	if (type.startsWith('.xls')) return both('Excel 表格，先另存为 CSV', 'an Excel table; save it as CSV first');
 	return both('不支持的格式，先转换成 GeoJSON（QGIS，或 ogr2ogr -t_srs EPSG:4326 out.geojson 文件）', 'format not supported; convert it to GeoJSON first (QGIS, or ogr2ogr -t_srs EPSG:4326 out.geojson file)');
 }
@@ -44,6 +44,19 @@ async function findFiles(dir: string, outputDir: string): Promise<Found> {
 		} else if (type === '.geojson' || type === '.json' || MAP_FORMATS.has(type)) found.files.push(path);
 	}
 	return found;
+}
+
+/** Archives next to what was unpacked from them: which file to leave out, and the one used instead. */
+async function unpackedTwins(files: string[], known: Set<string>): Promise<Map<string, string>> {
+	const twins = new Map<string, string>();
+	for (const zip of files.filter((file) => /\.zip$/i.test(file))) {
+		const inner = await mapFileInZip(zip);
+		const unpacked = inner && files.find((file) => basename(file) === inner);
+		if (!unpacked) continue;
+		if (known.has(zip) && !known.has(unpacked)) twins.set(unpacked, zip);
+		else twins.set(zip, unpacked);
+	}
+	return twins;
 }
 
 /** Every file a config names. */
@@ -97,6 +110,7 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 	}
 	const { files, unread } = await findFiles(baseDir, resolve(baseDir, raw.output?.dir ?? 'out'));
 	const known = configuredFiles(raw, baseDir);
+	const twins = await unpackedTwins(files, known);
 
 	// What cannot be map data is left out; map data with a mistake in it stops here, before the map lacks a layer.
 	const usable: string[] = [];
@@ -104,6 +118,11 @@ export async function runCreate(options: CommonOptions, folder: string | undefin
 	const broken: Bilingual[] = [];
 	for (const file of files) {
 		if (file === config) continue;
+		const twin = twins.get(file);
+		if (twin) {
+			skipped.push({ file, reason: both(`和 ${rel(twin)} 是同一份数据`, `the same data as ${rel(twin)}`) });
+			continue;
+		}
 		const named = extname(file).toLowerCase() !== '.json';
 		try {
 			const profile = await profileFile(file);

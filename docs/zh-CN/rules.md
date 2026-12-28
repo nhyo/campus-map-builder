@@ -53,6 +53,7 @@
 | `accessibleConnectionMeters` | 4 | 无障碍连接的匹配 |
 | `entranceNodeMeters` | 5 | 入口接到通道节点 |
 | `entranceBuildingMeters` | 3 | 入口归属到建筑轮廓 |
+| `entranceNearestMeters` | 15 | 入口离轮廓较远时，归属到最近的建筑（另一栋差不多近时不归属） |
 | `entranceOutdoorMeters` | 40 | 入口接到室外路 |
 | `syntheticEntranceOutdoorMeters` | 200 | 推定入口接到室外路 |
 | `gapCandidateMeters` | 5 | `joinGaps` 连接的最大间隔 |

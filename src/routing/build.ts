@@ -137,6 +137,7 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 	}
 	const outdoorResult = connectOutdoor(net, outdoor);
 	joinGaps(net, outdoorResult.outdoorEdges);
+	reportLostEntrances(net.accessPoints, settings, issues);
 	if (outdoor) reportUnreachable(sources.footprints, outdoorResult.routingBuildings, settings, issues);
 
 	// Records → files.
@@ -216,7 +217,7 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 						rule: settings.rules.outdoorUnrestricted ? PROJECT_RULES.outdoorUnrestricted : 'outdoor ways keep their status and direction unknown'
 					}
 				: undefined,
-		thresholdsMeters: settings.thresholds,
+		thresholdsMeters: listedThresholds(settings.thresholds),
 		estimates: { ...settings.estimates, note: 'project defaults, not official figures' },
 		// The display data and the routing data come from the same snapshots, so they match.
 		snapshotCheck: {
@@ -255,6 +256,24 @@ async function build(loaded: LoadedConfig, display: DisplayBuildResult, converte
 		box.add([bbox[3], bbox[2]]);
 	}
 	return { files, issues, settings, counts: (files.manifest as Rec).counts, extent: box.toBounds() };
+}
+
+/** `entranceNearestMeters` is listed only when it widens the search. */
+function listedThresholds({ entranceNearestMeters, ...rest }: RoutingSettings['thresholds']): Rec {
+	return entranceNearestMeters > rest.entranceBuildingMeters ? { ...rest, entranceNearestMeters } : rest;
+}
+
+/** Entrances from the data that no building could be found for. */
+function reportLostEntrances(accessPoints: Rec[], settings: RoutingSettings, issues: IssueList): void {
+	const entrances = accessPoints.map((point) => point.properties as Rec).filter((p) => p.type === 'building-entrance');
+	const lost = entrances.filter((p) => !p.buildingId);
+	if (!lost.length) return;
+	issues.add({
+		code: 'entrance-without-building',
+		severity: 'warning',
+		layer: 'routing.entrances',
+		params: { count: lost.length, total: entrances.length, samples: lost.map((p) => p.name), meters: Math.max(settings.thresholds.entranceNearestMeters, settings.thresholds.entranceBuildingMeters) }
+	});
 }
 
 /** Buildings on the map that no route can start or end at; an error when that is all of them. */

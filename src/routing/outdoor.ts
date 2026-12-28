@@ -247,7 +247,8 @@ export function connectOutdoor(net: Network, outdoor: OutdoorWays | null): Outdo
 	const entranceBuildings = new Map<string, string | null>();
 	const links: { candidate: EntranceCandidate; buildingId: string; buildingName?: string | null; outdoor: { id: string; d: number } | null; indoor: { node: Rec; d: number }[] }[] = [];
 	for (const candidate of candidates) {
-		const near = net.footprintsNear(candidate.point, t.entranceBuildingMeters);
+		// OpenStreetMap has its entrances on the outlines.
+		const near = candidate.osmEntrance ? net.footprintsNear(candidate.point, t.entranceBuildingMeters) : net.buildingsAtDoor(candidate.point);
 		const footprint = near.find((f) => net.nodesByBuilding.has(f.buildingId)) ?? near[0];
 		if (!footprint) continue;
 		const way = nearestWayVertex(candidate.point, t.entranceOutdoorMeters);

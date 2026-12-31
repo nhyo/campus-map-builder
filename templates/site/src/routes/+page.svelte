@@ -4,7 +4,7 @@
 	import { CAMPUS_MAP_LABELS_ZH_CN, CampusMap, resolveLabels, type CampusMapIndex, type GopherWayStatus } from 'umn-campus-map';
 	import site from '#lib/site.config.json';
 	import { LOCALES, floorText, messages } from '#lib/i18n.js';
-	import RoutePanel from '#lib/RoutePanel.svelte';
+	import RoutePanel, { askFor } from '#lib/RoutePanel.svelte';
 	import FollowBar from '#lib/FollowBar.svelte';
 	import { follow } from '#lib/following.svelte.js';
 	import { createMapPicker } from '#lib/map-picker.js';
@@ -58,7 +58,7 @@
 	// Sorted like the lists of the route panel, with a text for buildings without a name.
 	const allBuildings = $derived.by(() => {
 		const byId = new Map(index?.buildings.map((b) => [b.id, b]));
-		return placesOf(index?.buildings ?? [], locale, { unnamed: m.unnamed, near: m.near }).map(({ id, name }) => ({ ...byId.get(id)!, name }));
+		return placesOf(index?.buildings ?? [], locale, { unnamed: m.unnamed, near: m.near }).map(({ id, name, hint }) => ({ ...byId.get(id)!, name, hint }));
 	});
 	const buildings = $derived(searchPlaces(allBuildings, query));
 	const nameOf = (building: { id: string; name: string }) => (isUnnamed(building) ? m.unnamed : building.name);
@@ -93,6 +93,13 @@
 		selectedFloor = null;
 		selectedSegmentId = null;
 		networkMode = true;
+	}
+
+	/** From a building straight to the way there, or from there. */
+	function route(side: 'origin' | 'destination', building: { id: string; name: string }) {
+		askFor(side, { id: building.id, name: nameOf(building) });
+		openTab('route');
+		showMap();
 	}
 
 	/** Makes room for the map when the sheet covers it. */
@@ -218,6 +225,12 @@
 				<section class="details" aria-labelledby="building-name">
 					<button type="button" class="link" onclick={clearSelection}>← {m.back}</button>
 					<h2 id="building-name">{nameOf(selected)}</h2>
+					{#if site.routing.enabled}
+						<div class="go">
+							<button type="button" class="primary" onclick={() => route('destination', selected)}>{m.goHere}</button>
+							<button type="button" class="secondary" onclick={() => route('origin', selected)}>{m.fromHere}</button>
+						</div>
+					{/if}
 					{#if isCode(selected.id)}
 						<p class="muted">{m.buildingId}{m.colon}{selected.id}</p>
 					{/if}
@@ -242,8 +255,17 @@
 					{/if}
 				</section>
 			{:else}
-				<input type="search" placeholder={m.search} aria-label={m.search} bind:value={query} onfocus={() => (sheet = 'full')} />
-				<h2 class="count">{m.buildings(buildings.length)}</h2>
+				{#if site.routing.enabled}<label class="where" for="search">{m.whereTo}</label>{/if}
+				<input
+					id="search"
+					type="search"
+					placeholder={m.search}
+					aria-label={site.routing.enabled ? undefined : m.search}
+					bind:value={query}
+					onfocus={() => (sheet = 'full')}
+					onkeydown={(event) => event.key === 'Enter' && !event.isComposing && query.trim() && buildings[0] && selectBuilding(buildings[0].id)}
+				/>
+				<h2 class="count">{query.trim() ? m.matches(buildings.length) : m.buildings(buildings.length)}</h2>
 				{#if buildings.length}
 					<ul class="buildings">
 						{#each buildings as building (building.id)}
@@ -426,6 +448,29 @@
 		border: 1px solid #c3ccd6;
 		border-radius: 0.4rem;
 	}
+	.where {
+		font-size: 1.1rem;
+		font-weight: 600;
+		margin-bottom: -0.35rem;
+	}
+	.go {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 0.6rem 0;
+	}
+	.primary,
+	.secondary {
+		border: 1px solid var(--accent);
+		border-radius: 0.4rem;
+		padding: 0.45rem 1rem;
+		background: white;
+		color: var(--accent);
+	}
+	.primary {
+		background: var(--accent);
+		color: var(--on-accent);
+	}
 	.buildings {
 		list-style: none;
 		margin: 0;
@@ -451,7 +496,7 @@
 	}
 	.buildings small {
 		color: #5b6875;
-		white-space: nowrap;
+		text-align: right;
 	}
 	.floors {
 		display: flex;
@@ -605,6 +650,7 @@
 		}
 		.tabs button,
 		.link,
+		.go button,
 		.floors button,
 		.buildings button {
 			min-height: 2.75rem;

@@ -14,13 +14,14 @@ export const isUnnamed = (/** @type {{ id: string, name: string }} */ building) 
 export const isCode = (/** @type {string} */ id) => !/^(node|way|relation)\/\d+$/.test(id);
 
 /**
- * What the list says next to a building's name: its floors and number, as far as they are known.
- * @param {{ id: string, floors: { code: string }[] }} building
+ * What the list says next to a building's name: its floors and number, as far as they are known,
+ * or what tells it from others of its name.
+ * @param {{ id: string, floors: { code: string }[], hint?: string }} building
  * @param {(count: number) => string} floorCount
  */
 export function buildingFacts(building, floorCount) {
 	const floors = building.floors.filter((floor) => floor.code !== 'unspecified').length;
-	return [floors ? floorCount(floors) : '', isCode(building.id) ? building.id : ''].filter(Boolean).join(' · ');
+	return [floors ? floorCount(floors) : '', isCode(building.id) ? building.id : (building.hint ?? '')].filter(Boolean).join(' · ');
 }
 
 /** @param {Building} building @param {Building[]} named */

@@ -49,4 +49,6 @@ it('does not mind full-width digits, capitals and spaces', () => {
 it('says only what is known about a building in the list', () => {
 	const facts = (id: string, ...codes: string[]) => buildingFacts({ id, floors: codes.map((code) => ({ code })) }, (n: number) => `${n} floors`);
 	assert.deepEqual([facts('12', '1', '2'), facts('12', 'unspecified'), facts('way/1', '1', '2'), facts('way/1', 'unspecified')], ['2 floors · 12', '12', '2 floors', '']);
+	// Two stands without a number are told apart.
+	assert.equal(buildingFacts({ id: 'way/1', hint: 'near Gym', floors: [{ code: 'unspecified' }] }, String), 'near Gym');
 });

@@ -7,8 +7,8 @@
 	/** More than this is not a list to read but a reason to type on. */
 	const SHOWN = 50;
 
-	/** @type {{ m: any, label: string, places: import('#lib/places.js').Place[], extra: import('#lib/places.js').Place | null, value: string, onchoose: (id: string) => void, onopen: () => void }} */
-	let { m, label, places, extra, value, onchoose, onopen } = $props();
+	/** @type {{ m: any, label: string, places: import('#lib/places.js').Place[], extra: import('#lib/places.js').Place | null, value: string, actions: { label: string, run: () => void }[], onchoose: (id: string) => void, onopen: () => void }} */
+	let { m, label, places, extra, value, actions, onchoose, onopen } = $props();
 
 	const uid = $props.id();
 	let open = $state(false);
@@ -26,6 +26,9 @@
 	const text = $derived(typed ?? chosen?.name ?? '');
 	const found = $derived(typed?.trim() ? searchPlaces(places, typed) : [...(extra ? [extra] : []), ...places]);
 	const shown = $derived(found.slice(0, SHOWN));
+	/** Other ways to set this end come first, until something is typed. */
+	const others = $derived(typed?.trim() ? [] : actions);
+	const count = $derived(others.length + shown.length);
 
 	async function show() {
 		if (open) return;
@@ -46,7 +49,20 @@
 	/** @param {string} id */
 	function choose(id) {
 		close();
+		putAway();
 		if (id !== value) onchoose(id);
+	}
+
+	/** @param {{ run: () => void }} action */
+	function act(action) {
+		close();
+		putAway();
+		action.run();
+	}
+
+	/** The keyboard of a phone would cover what comes next. */
+	function putAway() {
+		if (matchMedia(PHONE).matches) input?.blur();
 	}
 
 	/** Leaving the field keeps the choice there was; an emptied field has none. */
@@ -57,8 +73,8 @@
 
 	async function move(/** @type {number} */ step) {
 		show();
-		if (!shown.length) return;
-		active = active < 0 ? (step > 0 ? 0 : shown.length - 1) : (active + step + shown.length) % shown.length;
+		if (!count) return;
+		active = active < 0 ? (step > 0 ? 0 : count - 1) : (active + step + count) % count;
 		await tick();
 		list?.children[active]?.scrollIntoView({ block: 'nearest' });
 	}
@@ -72,7 +88,8 @@
 			move(event.key === 'ArrowDown' ? 1 : -1);
 		} else if (event.key === 'Enter' && open) {
 			event.preventDefault();
-			const place = shown[active] ?? (typed?.trim() ? shown[0] : null);
+			if (others[active]) return act(others[active]);
+			const place = shown[active - others.length] ?? (typed?.trim() ? shown[0] : null);
 			if (place) choose(place.id);
 		} else if (event.key === 'Escape' && open) {
 			event.stopPropagation();
@@ -116,7 +133,12 @@
 			<!-- Pressing in the list must not take the focus from the field, which would close it. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<ul id="{uid}-list" role="listbox" aria-label={label} bind:this={list} onmousedown={(event) => event.preventDefault()}>
-				{#each shown as place, i (place.id)}
+				{#each others as other, i (other.label)}
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<li id="{uid}-{i}" class="other" role="option" aria-selected="false" class:active={i === active} onclick={() => act(other)}>{other.label}</li>
+				{/each}
+				{#each shown as place, n (place.id)}
+					{@const i = others.length + n}
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<li id="{uid}-{i}" role="option" aria-selected={place.id === value} class:active={i === active} onclick={() => choose(place.id)}>
 						<span>{place.name}</span>
@@ -176,6 +198,10 @@
 		display: grid;
 		padding: 0.35rem 0.5rem;
 		cursor: pointer;
+	}
+	li.other {
+		color: var(--accent);
+		border-bottom: 1px solid #e3e8ee;
 	}
 	li[aria-selected='true'] {
 		font-weight: 600;

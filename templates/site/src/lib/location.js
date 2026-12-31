@@ -17,6 +17,15 @@ export function currentLocation() {
 	});
 }
 
+/** Whether the user has already allowed it, so that asking brings up no question. @returns {Promise<boolean>} */
+export async function locationAllowed() {
+	try {
+		return (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted';
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Where the device is, again and again, until the returned function is called.
  * After 'unavailable' positions may still come; after 'denied' none will.

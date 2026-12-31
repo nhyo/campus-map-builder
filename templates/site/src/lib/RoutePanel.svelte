@@ -17,16 +17,26 @@
 	let revision = 0;
 	/** The route link in the address bar that the form already stands for. */
 	let currentLink = '';
+	/** A building chosen elsewhere on the page, waiting for the panel. */
+	let asked = $state.raw(null);
+
+	/** The page's "Go here" and "Start from here". @param {'origin' | 'destination'} side @param {{ id: string, name: string }} building */
+	export function askFor(side, building) {
+		asked = { side, ...building };
+	}
+
+	/** Someone who needs step-free routes needs them every time. */
+	const STEP_FREE_KEY = 'campus-map-step-free';
 </script>
 
 <script>
 	// Route panel: origin and destination (building, floor), step-free option, the
-	// planned route's summary and steps. The route itself is drawn by CampusMap.
+	// route's summary and steps. It plans as soon as both ends are known. The route itself is drawn by CampusMap.
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { canStartAt, loadGraph, planRoute } from '#lib/route.js';
-	import { currentLocation } from '#lib/location.js';
+	import { currentLocation, locationAllowed } from '#lib/location.js';
 	import { buildingsAt } from '#lib/map-picker.js';
 	import { placesOf } from '#lib/places.js';
 	import PlaceSearch from '#lib/PlaceSearch.svelte';
@@ -57,6 +67,8 @@
 	/** Accuracy of the device's position when it is poor, metres. */
 	let roughMeters = $state(0);
 	let linkError = $state(false);
+	/** Name of a building asked for that no path leads to. */
+	let noWayTo = $state('');
 	/** @type {'yes' | 'failed' | null} */
 	let copied = $state(null);
 	let destroyed = false;
@@ -66,6 +78,7 @@
 	onDestroy(() => (destroyed = true));
 
 	$effect(() => {
+		if (localStorage.getItem(STEP_FREE_KEY) === '1') accessible = true;
 		loadGraph((path) => asset(path), wayNames)
 			.then((g) => (graph = g))
 			.catch((error) => (loadError = String(error?.message ?? error)))
@@ -91,9 +104,9 @@
 		return () => picker.showPins({});
 	});
 
-	function togglePick(side) {
-		picking = picking === side ? null : side;
-		if (picking) showMap();
+	function startPick(side) {
+		picking = side;
+		showMap();
 		pickError = null;
 		roughMeters = 0;
 	}
@@ -107,7 +120,29 @@
 		roughMeters = 0;
 		pickError = null;
 		clear();
+		plan();
 	}
+
+	/** A building asked for on the page. */
+	async function answerAsked() {
+		const { side, id, name } = asked;
+		asked = null;
+		if (!buildings.some((b) => b.id === id)) {
+			dropPlan();
+			noWayTo = name;
+			return;
+		}
+		// Not from a building to itself, and not from where the walker was some time ago.
+		if (side === 'destination' && (originId === id || located.origin)) [originId, originFloor, pins.origin, located.origin] = ['', '', null, false];
+		if (side === 'origin' && destinationId === id) [destinationId, destinationFloor, pins.destination, located.destination] = ['', '', null, false];
+		changed(side, id);
+		if (originId || !(await locationAllowed()) || originId || destroyed) return;
+		useMyLocation();
+	}
+
+	$effect(() => {
+		if (asked && !loading && graph) untrack(answerAsked);
+	});
 
 	/** The map was clicked. */
 	async function pick(point) {
@@ -115,6 +150,7 @@
 		if (!(await choose(side, point))) return;
 		// Start first, then straight on to the destination unless there is one already.
 		picking = side === 'origin' && !destinationId ? 'destination' : null;
+		plan();
 	}
 
 	/** Starts from where the device is. */
@@ -128,7 +164,9 @@
 			const { accuracyMeters, ...point } = await currentLocation();
 			// The user has moved on meanwhile.
 			if (destroyed || current !== revision || picking) return;
-			if ((await choose('origin', { ...point, located: true })) && accuracyMeters > 100) roughMeters = Math.round(accuracyMeters);
+			if (!(await choose('origin', { ...point, located: true }))) return;
+			if (accuracyMeters > 100) roughMeters = Math.round(accuracyMeters);
+			plan();
 		} catch (error) {
 			if (!destroyed) pickError = { side: 'origin', text: error?.message === 'denied' ? 'locationDenied' : 'locationUnavailable' };
 		} finally {
@@ -216,7 +254,7 @@
 		points = { origin: from.point, destination: to.point };
 		pins = { origin: from.point, destination: to.point };
 		located = { origin: false, destination: false };
-		accessible = !!link.stepFree;
+		accessible = !!link.stepFree || localStorage.getItem(STEP_FREE_KEY) === '1';
 		linkError = bad;
 		if (originId && destinationId) plan();
 	}
@@ -248,7 +286,8 @@
 
 	const samePlace = $derived(!!originId && originId === destinationId && originId !== ON_MAP && originFloor === destinationFloor);
 
-	async function plan() {
+	/** @param {boolean} [stay] leave the form in sight: its other choices may follow */
+	async function plan(stay = false) {
 		if (!graph || !originId || !destinationId || samePlace) return;
 		picking = null;
 		dropPlan();
@@ -270,6 +309,7 @@
 			result = planned;
 			plannedRoute = planned.route.status === 'success' ? planned.route : null;
 			showLink(formatRouteLink({ from: linkPlace('origin'), to: linkPlace('destination'), stepFree: accessible }));
+			if (stay) return;
 			showMap();
 			// On a phone, upright or on its side, the answer would be below the form, out of sight.
 			await tick();
@@ -288,9 +328,32 @@
 		pickError = null;
 		roughMeters = 0;
 		clear();
+		plan();
 	}
 
-	/** The planned route answers the form as it was: any change to the form takes it away. */
+	/** A floor or the step-free option was changed. */
+	function replan() {
+		clear();
+		plan(true);
+	}
+
+	function rememberStepFree() {
+		if (accessible) localStorage.setItem(STEP_FREE_KEY, '1');
+		else localStorage.removeItem(STEP_FREE_KEY);
+		replan();
+	}
+
+	/** Back to an empty form. */
+	function startOver() {
+		originId = originFloor = destinationId = destinationFloor = '';
+		points = { origin: null, destination: null };
+		pins = { origin: null, destination: null };
+		located = { origin: false, destination: false };
+		roughMeters = 0;
+		clear();
+	}
+
+	/** The planned route answers the form as it was: any change to the form takes it away, until the next one is there. */
 	function clear() {
 		dropPlan();
 		showLink('');
@@ -304,6 +367,7 @@
 		plannedRoute = null;
 		copied = null;
 		linkError = false;
+		noWayTo = '';
 	}
 
 	function startWalking() {
@@ -384,6 +448,28 @@
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (picking = null)} onhashchange={openLink} />
 
+{#snippet floorChoice(/** @type {'origin' | 'destination'} */ side)}
+	{@const floors = floorsOf(side === 'origin' ? originId : destinationId)}
+	{#if floors.length}
+		<label class="floor">
+			<span>{m.floor}</span>
+			<select
+				value={side === 'origin' ? originFloor : destinationFloor}
+				onchange={(event) => {
+					if (side === 'origin') originFloor = event.currentTarget.value;
+					else destinationFloor = event.currentTarget.value;
+					replan();
+				}}
+			>
+				<option value="">{m.anyFloor}</option>
+				{#each floors as floor (floor.code)}
+					<option value={floor.code}>{floorText(floor, locale)}</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
+{/snippet}
+
 <section class="route" aria-label={m.route}>
 	{#if loading}
 		<p class="muted">{m.routeLoading}</p>
@@ -391,58 +477,57 @@
 		<p role="alert">{m.routeLoadError}</p>
 	{:else}
 		{#if linkError}<p class="error" role="alert">{m.linkError}</p>{/if}
-		<PlaceSearch {m} label={m.origin} {places} extra={mapPlace(points.origin)} value={originId} onchoose={(id) => changed('origin', id)} onopen={opened} />
-		<div class="picks">
-			<button type="button" class="pick" disabled={locating} onclick={useMyLocation}>{locating ? m.locating : m.useMyLocation}</button>
-			<button type="button" class="pick" aria-pressed={picking === 'origin'} onclick={() => togglePick('origin')}>
-				{picking === 'origin' ? m.picking : m.pickOrigin}
-			</button>
+		{#if noWayTo}<p class="error" role="alert">{m.notRoutable(noWayTo)}</p>{/if}
+		<div class="ends">
+			<PlaceSearch
+				{m}
+				label={m.origin}
+				{places}
+				extra={mapPlace(points.origin)}
+				value={originId}
+				actions={[{ label: m.useMyLocation, run: useMyLocation }, { label: m.pickOnMap, run: () => startPick('origin') }]}
+				onchoose={(id) => changed('origin', id)}
+				onopen={opened}
+			/>
+			{@render floorChoice('origin')}
+			<PlaceSearch
+				{m}
+				label={m.destination}
+				{places}
+				extra={mapPlace(points.destination)}
+				value={destinationId}
+				actions={[{ label: m.pickOnMap, run: () => startPick('destination') }]}
+				onchoose={(id) => changed('destination', id)}
+				onopen={opened}
+			/>
+			{@render floorChoice('destination')}
+			<button type="button" class="swap" title={m.swap} aria-label={m.swap} disabled={!originId && !destinationId} onclick={swap}>⇅</button>
 		</div>
-		{#if pickError?.side === 'origin'}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
+		{#if picking}
+			<div class="picking" role="status">
+				<span>{m.picking[picking]}</span>
+				<button type="button" class="link" onclick={() => (picking = null)}>{m.cancel}</button>
+			</div>
+		{:else if locating}
+			<p class="muted" role="status">{m.locating}</p>
+		{:else if destinationId && !originId}
+			<div class="start">
+				<p class="muted">{m.chooseStart}</p>
+				<button type="button" class="primary" onclick={useMyLocation}>{m.startFromMe}</button>
+			</div>
+		{/if}
+		{#if pickError}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
 		{#if roughMeters}<p class="muted" role="status">{m.locationRough(roughMeters)}</p>{/if}
-		{#if floorsOf(originId).length}
-			<label class="floor">
-				<span>{m.floor}</span>
-				<select bind:value={originFloor} onchange={clear}>
-					<option value="">{m.anyFloor}</option>
-					{#each floorsOf(originId) as floor (floor.code)}
-						<option value={floor.code}>{floorText(floor, locale)}</option>
-					{/each}
-				</select>
-			</label>
-		{/if}
-		<button type="button" class="link" onclick={swap}>⇅ {m.swap}</button>
-		<PlaceSearch {m} label={m.destination} {places} extra={mapPlace(points.destination)} value={destinationId} onchoose={(id) => changed('destination', id)} onopen={opened} />
-		<button type="button" class="pick" aria-pressed={picking === 'destination'} onclick={() => togglePick('destination')}>
-			{picking === 'destination' ? m.picking : m.pickDestination}
-		</button>
-		{#if pickError?.side === 'destination'}<p class="error" role="alert">{m[pickError.text]}</p>{/if}
-		{#if floorsOf(destinationId).length}
-			<label class="floor">
-				<span>{m.floor}</span>
-				<select bind:value={destinationFloor} onchange={clear}>
-					<option value="">{m.anyFloor}</option>
-					{#each floorsOf(destinationId) as floor (floor.code)}
-						<option value={floor.code}>{floorText(floor, locale)}</option>
-					{/each}
-				</select>
-			</label>
-		{/if}
 		{#if samePlace}<p class="error" role="status">{m.samePlace}</p>{/if}
 		<label class="check">
-			<input type="checkbox" bind:checked={accessible} onchange={clear} />
+			<input type="checkbox" bind:checked={accessible} onchange={rememberStepFree} />
 			<span>{m.stepFree}</span>
 		</label>
-		<div class="actions">
-			<button type="button" class="primary" disabled={!originId || !destinationId || samePlace || planning} onclick={plan}>
-				{planning ? m.planning : m.plan}
-			</button>
-			{#if result}<button type="button" class="link" onclick={clear}>{m.clearRoute}</button>{/if}
-		</div>
+		{#if planning}<p class="muted" role="status">{m.planning}</p>{/if}
 
 		{#if result}
 			{#if result.route.status === 'success'}
-				<div class="summary" bind:this={answer}>
+				<div class="summary" role="status" bind:this={answer}>
 					<strong>{short ? m.shortRoute[short](minutes(result.route.estimatedSeconds)) : m.routeSummary(Math.round(result.route.distanceMeters), minutes(result.route.estimatedSeconds))}</strong>
 					{#if !short?.startsWith('same-')}<p class="muted">{m.strategy[result.route.routeStrategy] ?? result.route.routeStrategy}</p>{/if}
 					{#if (short === 'joined' || short === 'same-building') && floorsOpen}<p class="muted">{m.chooseFloors}</p>{/if}
@@ -474,6 +559,7 @@
 					{#each failure as line, i (i)}<p class="muted">{line}</p>{/each}
 				</div>
 			{/if}
+			<button type="button" class="link" onclick={startOver}>{m.clearRoute}</button>
 		{/if}
 	{/if}
 </section>
@@ -490,6 +576,9 @@
 		font-size: 0.9rem;
 	}
 	label.floor {
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		gap: 0.5rem;
 		margin-left: 1rem;
 	}
 	label.check {
@@ -505,10 +594,46 @@
 		border-radius: 0.4rem;
 		background: white;
 	}
-	.actions {
+	/* The swap button stands beside both fields. */
+	.ends {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.5rem;
+		position: relative;
+		padding-right: 2.75rem;
+	}
+	.swap {
+		position: absolute;
+		right: 0;
+		top: 50%;
+		translate: 0 -50%;
+		width: 2.25rem;
+		height: 2.25rem;
+		font: inherit;
+		cursor: pointer;
+		border: 1px solid #c3ccd6;
+		border-radius: 50%;
+		background: white;
+		color: var(--accent);
+	}
+	.swap:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.picking {
 		display: flex;
-		gap: 0.75rem;
+		justify-content: space-between;
 		align-items: center;
+		gap: 0.5rem;
+		padding: 0.5rem 0.75rem;
+		border-radius: 0.4rem;
+		background: #e6edf5;
+		font-weight: 600;
+	}
+	.start {
+		display: grid;
+		justify-items: start;
+		gap: 0.4rem;
 	}
 	.primary {
 		font: inherit;
@@ -518,10 +643,6 @@
 		padding: 0.45rem 1rem;
 		background: var(--accent);
 		color: var(--on-accent);
-	}
-	.primary:disabled {
-		opacity: 0.5;
-		cursor: default;
 	}
 	.link {
 		font: inherit;
@@ -542,10 +663,6 @@
 		padding: 0.2rem 0.75rem;
 		background: white;
 		color: var(--accent);
-	}
-	.pick[aria-pressed='true'] {
-		background: var(--accent);
-		color: var(--on-accent);
 	}
 	.error {
 		margin: 0;
@@ -591,19 +708,18 @@
 		display: grid;
 		gap: 0.2rem;
 	}
-	.picks {
-		display: contents;
-	}
 	.warnings li.warning,
 	.warnings li.error {
 		color: #8a4b00;
 	}
 	/* Phones: see sheet.js. Fingers need larger targets, and iOS zooms in on fields with text under 16px. */
 	@media (max-width: 560px), (max-width: 800px) and (orientation: portrait) {
-		.picks {
-			display: flex;
-			flex-wrap: wrap;
-			gap: 0.5rem;
+		.ends {
+			padding-right: 3.25rem;
+		}
+		.swap {
+			width: 2.75rem;
+			height: 2.75rem;
 		}
 		select {
 			font-size: 1rem;

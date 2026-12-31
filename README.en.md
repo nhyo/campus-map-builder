@@ -15,7 +15,7 @@ Turns building outlines and paths of a campus into a map with navigation: it pro
 Needs Node.js 24 or newer.
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.17.0/campus-map-builder-0.17.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.18.0/campus-map-builder-0.18.0.tgz
 ```
 
 Put GeoJSON, Shapefile, KML or CSV files in one folder, and one command makes the site:

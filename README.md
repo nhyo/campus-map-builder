@@ -15,7 +15,7 @@
 需要 Node.js 24 或更高版本。
 
 ```powershell
-npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.17.0/campus-map-builder-0.17.0.tgz
+npm install -g https://github.com/nhyo/campus-map-builder/releases/download/v0.18.0/campus-map-builder-0.18.0.tgz
 ```
 
 把 GeoJSON、Shapefile、KML 或 CSV 文件放进一个文件夹，一条命令生成网站：

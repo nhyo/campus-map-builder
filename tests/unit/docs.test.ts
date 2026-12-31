@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(resolve(root, path), 'utf8').replaceAll('\r\n', '\n');
 const examples = (text: string): any[] => [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]!));
 const LANGS = ['zh-CN', 'en-US'];
-const PAGES = ['quick-start', 'indoor-lines', 'configuration', 'rules', 'deployment'];
+const PAGES = ['quick-start', 'indoor-lines', 'configuration', 'rules', 'deployment', 'commands', 'integration'];
 const schema = JSON.parse(read('schemas/config.schema.json'));
 
 const minimal = {
@@ -65,7 +65,7 @@ describe('docs links and languages', () => {
 	});
 	it('shows how to use the data in umn-campus-map, away from its default campus', () => {
 		const code = (file: string) => /```svelte\n([\s\S]*?)```/.exec(read(file))?.[1] ?? '';
-		for (const file of ['README.md', 'README.en.md']) {
+		for (const file of LANGS.map((lang) => `docs/${lang}/integration.md`)) {
 			for (const part of ['/data/build.json', '/data/routing/manifest.json', '{bounds}', '{center}', 'plannedRoute=', 'gopherWayMode']) assert.ok(code(file).includes(part), `${file}: ${part}`);
 		}
 	});

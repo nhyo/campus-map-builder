@@ -166,7 +166,7 @@ export async function canStartAt() {
 }
 `;
 
-/** Data files of umn-campus-map's own routing data, which its routing module bundles (see DESIGN.md §8). */
+/** Data files of umn-campus-map's own routing data, which its routing module bundles. */
 const LIBRARY_DATA_FILES = ['manifest', 'nodes', 'edges', 'access-points', 'vertical-connectors', 'segment-attributes', 'route-status', 'outdoor-network', 'buildings'];
 
 /** Library data files in a built site (outside its own data/ folder), with sizes. */

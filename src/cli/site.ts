@@ -88,8 +88,8 @@ export async function runSite(options: CommonOptions, extra: { out?: string; bui
 		print(
 			t(
 				L,
-				`注意：网站里还带着 umn-campus-map 自带的 ${bundled.length} 个路线数据文件（共 ${mb} MB），这是库的路线模块打包进来的，网站不会用到它们。库新增不含数据的入口后可以去掉（见 DESIGN.md §8 第 1 条）。`,
-				`Note: the site also carries ${bundled.length} routing data files of umn-campus-map itself (${mb} MB), bundled by the library's routing module; the site does not use them. They go away once the library has an entry without data (DESIGN.md §8, item 1).`
+				`注意：网站里还带着 umn-campus-map 自带的 ${bundled.length} 个路线数据文件（共 ${mb} MB），这是库的路线模块打包进来的，网站不会用到它们。库新增不含数据的入口后可以去掉。`,
+				`Note: the site also carries ${bundled.length} routing data files of umn-campus-map itself (${mb} MB), bundled by the library's routing module; the site does not use them. They go away once the library has an entry without data.`
 			)
 		);
 		for (const file of bundled) print(`  ${file.file}  ${(file.bytes / 1024).toFixed(0)} KB`);

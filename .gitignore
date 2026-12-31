@@ -5,3 +5,5 @@ out/
 coverage/
 *.tgz
 .claude/
+# Development notes stay local.
+/DESIGN.md

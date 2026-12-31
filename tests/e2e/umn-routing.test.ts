@@ -1,6 +1,6 @@
 // UMN routing data, built with the umn preset from the official snapshots and compared
 // record by record with the routing data bundled in the installed umn-campus-map, then
-// routes planned on both (DESIGN.md §9 decision 2, stage B4).
+// routes planned on both.
 //
 // Offline: umn-campus-map's data/sources (UMN_CAMPUS_MAP_REPO). Its building layer was
 // fetched without BLDG_TYPE (the library reads building types from its building-info

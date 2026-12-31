@@ -74,7 +74,7 @@ For UMN, a minimal config is `{"preset":"umn","vars":{"UMN_SOURCES":"sources"}}`
 ## Hand off the output
 
 - Keep `build.json`, `report.json`, `report.md`, `data/display/`, and, when generated, `data/routing/` together. `build.json` describes the `campus-map-builder/build@1` artifact. The routing manifest describes the routing format and the filenames the runtime needs. Keep one build's display and routing data together so segment IDs match.
-- A Svelte app can serve the four display files and pass their URLs to `CampusMap` as `gopherWaySources`. Use `umn-campus-map/routing/core` with explicit sources from `manifest.files` for custom routing. Always pass `networkName`, `bounds` and `center` (from `build.json`: `network.name`, `bounds`, `displayBounds`): without them the map shows the UMN campus. See the [handoff examples](README.en.md#use-the-reserved-interfaces-directly) and the working [site template](templates/site/).
+- A Svelte app can serve the four display files and pass their URLs to `CampusMap` as `gopherWaySources`. Use `umn-campus-map/routing/core` with explicit sources from `manifest.files` for custom routing. Always pass `networkName`, `bounds` and `center` (from `build.json`: `network.name`, `bounds`, `displayBounds`): without them the map shows the UMN campus. See the [handoff example](docs/en-US/integration.md#svelte-example) and the working [site template](templates/site/).
 - Keep source provenance and reuse terms with snapshots. The generated website reads the copied dataset under its own `static/data/`. Keep source snapshots and local filesystem paths out of the deployed site.
 - Report the exact commands run, layer counts, and any route cases checked. A schema pass establishes structural compatibility. Confirm coverage, connectivity, and accessibility from source evidence before making claims about them.
 
@@ -89,6 +89,6 @@ For UMN, a minimal config is `{"preset":"umn","vars":{"UMN_SOURCES":"sources"}}`
 | UMN configuration | [presets/umn/preset.json](presets/umn/preset.json) |
 | Acquisition, normalization, routing and validation | [src/fetch/](src/fetch/), [src/display/](src/display/), [src/routing/](src/routing/), [src/validate/](src/validate/) |
 | Output comparison and website | [src/compare/](src/compare/), [src/site/](src/site/), [templates/site/](templates/site/) |
-| Design decisions and tests | [DESIGN.md](DESIGN.md), [tests/unit/](tests/unit/), [tests/e2e/](tests/e2e/) |
+| Tests | [tests/unit/](tests/unit/), [tests/e2e/](tests/e2e/) |
 
 Run `npm run check` and `npm test` for code changes. `npm run cli` runs `src/` directly; `npm run build` compiles it to `dist/`, which the installed command uses. Update both language versions in `docs/` when options change; `tests/unit/docs.test.ts` checks them against the code. Run `npm run test:umn` with `UMN_CAMPUS_MAP_REPO` set when changing the preset, data contract or generated-site handoff. Confirm that the relevant suites ran, since the real-snapshot and live-source suites are skipped, and counted as `skipped` in the summary, when their prerequisites are absent. CI (`.github/workflows/ci.yml`) runs everything except the live fetch.
